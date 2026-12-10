@@ -1,0 +1,1015 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:chessx/coach/coach_cast.dart';
+import 'package:chessx/history/famous_dialogue.dart';
+import 'package:chessx/history/famous_games.dart';
+import 'package:chessx/history/game_history.dart';
+import 'package:chessx/history/game_record.dart';
+import 'package:chessx/practice/practice_opponents.dart';
+import 'package:chessx/tactics/move_insight.dart';
+import 'package:chessx/ui/arcade/px_button.dart';
+import 'package:chessx/ui/arcade/px_controls.dart';
+import 'package:chessx/ui/arcade/px_icons.dart';
+import 'package:chessx/ui/arcade/px_panel.dart';
+import 'package:chessx/ui/arcade/px_scaffold.dart';
+import 'package:chessx/ui/arcade/px_tokens.dart';
+import 'package:chessx/ui/theme/app_colors.dart';
+import 'package:chessx/ui/theme/app_type.dart';
+import 'package:chessx/ui/widgets/coach_panel.dart';
+import 'package:chessx/ui/widgets/mini_board.dart';
+import 'package:chessx/ui/settings/app_settings.dart';
+import 'package:chessx/ui/widgets/move_marks.dart';
+import 'package:chessx/ui/widgets/opponent_widgets.dart';
+import 'package:chessx/ui/widgets/settings_dialog.dart';
+
+enum PlaybackShelf {
+  mine('Mine'),
+  famous('Famous'),
+  link('Link');
+
+  const PlaybackShelf(this.label);
+  final String label;
+}
+
+/// Replays games played in this app, games shared with you as links, and
+/// the famous games that ship with it.
+class PlaybackScreen extends StatefulWidget {
+  const PlaybackScreen({
+    super.key,
+    this.link,
+    this.id,
+    this.famous,
+    this.history,
+  });
+
+  /// A shared link (or PGN) to open straight away.
+  final String? link;
+
+  /// A game from history.
+  final String? id;
+
+  /// A [FamousGame.id].
+  final String? famous;
+
+  /// Defaults to [GameHistory.instance].
+  final GameHistory? history;
+
+  @override
+  State<PlaybackScreen> createState() => _PlaybackScreenState();
+}
+
+class _PlaybackScreenState extends State<PlaybackScreen> {
+  static const _step = Duration(milliseconds: 900);
+
+  GameHistory get _history => widget.history ?? GameHistory.instance;
+
+  PlaybackShelf _shelf = PlaybackShelf.mine;
+  GameRecord? _game;
+  FamousGame? _famous;
+  List<String> _positions = const [];
+  int _ply = 0;
+  bool _flipped = false;
+
+  /// Who watches a famous game with you.
+  CoachId _watcher = CoachId.lookup(AppSettings.instance.coach) ?? CoachId.lee;
+  Timer? _timer;
+  String? _linkError;
+  final _linkField = TextEditingController();
+  final _focus = FocusNode(debugLabel: 'playback');
+
+  @override
+  void initState() {
+    super.initState();
+    _history.addListener(_onHistory);
+    _openFromRoute();
+    if (!FamousDialogue.instance.loaded) {
+      unawaited(
+        FamousDialogue.instance.load().then((_) {
+          if (mounted) setState(() {});
+        }),
+      );
+    }
+  }
+
+  @override
+  void didUpdateWidget(PlaybackScreen old) {
+    super.didUpdateWidget(old);
+    if (old.link != widget.link ||
+        old.id != widget.id ||
+        old.famous != widget.famous) {
+      _openFromRoute();
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _history.removeListener(_onHistory);
+    _linkField.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _onHistory() {
+    if (mounted) setState(() {});
+  }
+
+  void _openFromRoute() {
+    if (widget.link case final link? when link.isNotEmpty) {
+      _shelf = PlaybackShelf.link;
+      _linkField.text = link;
+      _openLink(link);
+      return;
+    }
+    if (widget.famous case final id?) {
+      if (famousById(id) case final f?) {
+        _shelf = PlaybackShelf.famous;
+        _openFamous(f);
+        return;
+      }
+    }
+    if (widget.id case final id?) {
+      if (_history.byId(id) case final g?) {
+        _open(g);
+        return;
+      }
+    }
+    final latest = _history.games.firstOrNull;
+    if (latest != null) {
+      _open(latest);
+    } else {
+      _shelf = PlaybackShelf.famous;
+      _openFamous(famousGames.first);
+    }
+  }
+
+  void _open(GameRecord game, {FamousGame? famous, bool fromStart = false}) {
+    _timer?.cancel();
+    _timer = null;
+    setState(() {
+      _game = game;
+      _famous = famous;
+      _positions = game.positions();
+      _ply = fromStart || famous != null ? 0 : _positions.length - 1;
+      _flipped = game.playerWhite == false;
+      _linkError = null;
+    });
+  }
+
+  void _openFamous(FamousGame f) => _open(f.record, famous: f);
+
+  void _openLink(String text) {
+    final game = GameRecord.fromShared(text);
+    if (game == null) {
+      setState(
+        () => _linkError =
+            "That doesn't look like a ChessX link or PGN. Check that the "
+            'whole link was copied.',
+      );
+      return;
+    }
+    unawaited(_history.save(game));
+    _open(game, fromStart: true);
+  }
+
+  // -------------------------------------------------------------- stepping
+
+  void _go(int ply) {
+    if (_positions.isEmpty) return;
+    setState(() => _ply = ply.clamp(0, _positions.length - 1));
+  }
+
+  void _togglePlay() {
+    if (_timer != null) {
+      setState(() {
+        _timer?.cancel();
+        _timer = null;
+      });
+      return;
+    }
+    if (_ply >= _positions.length - 1) _ply = 0;
+    setState(() {
+      _timer = Timer.periodic(_step, (_) {
+        if (_ply >= _positions.length - 1) {
+          setState(() {
+            _timer?.cancel();
+            _timer = null;
+          });
+        } else {
+          _go(_ply + 1);
+        }
+      });
+    });
+  }
+
+  KeyEventResult _onKey(FocusNode _, KeyEvent e) {
+    if (e is! KeyDownEvent && e is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final k = e.logicalKey;
+    if (k == LogicalKeyboardKey.arrowLeft) {
+      _go(_ply - 1);
+    } else if (k == LogicalKeyboardKey.arrowRight) {
+      _go(_ply + 1);
+    } else if (k == LogicalKeyboardKey.home ||
+        k == LogicalKeyboardKey.arrowUp) {
+      _go(0);
+    } else if (k == LogicalKeyboardKey.end ||
+        k == LogicalKeyboardKey.arrowDown) {
+      _go(_positions.length - 1);
+    } else if (k == LogicalKeyboardKey.space) {
+      _togglePlay();
+    } else if (k == LogicalKeyboardKey.keyF) {
+      setState(() => _flipped = !_flipped);
+    } else {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  // ---------------------------------------------------------------- sharing
+
+  Future<void> _copy(String text, String note) async {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(note)));
+  }
+
+  // ------------------------------------------------------------------ build
+
+  @override
+  Widget build(BuildContext context) {
+    return PxScaffold(
+      top: PxTopBar(
+        title: 'Playback',
+        onBack: () => context.go('/'),
+        actions: const [SettingsButton()],
+      ),
+      child: Focus(
+        focusNode: _focus,
+        autofocus: true,
+        onKeyEvent: _onKey,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1280),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              child: LayoutBuilder(
+                builder: (context, c) {
+                  if (c.maxWidth >= 980) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(width: 300, child: _library()),
+                        const SizedBox(width: 16),
+                        Expanded(child: _viewer(wide: true)),
+                      ],
+                    );
+                  }
+                  return ListView(
+                    children: [
+                      _viewer(wide: false),
+                      const SizedBox(height: 16),
+                      SizedBox(height: 420, child: _library()),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _library() {
+    return PxPanel(
+      title: 'Library',
+      accent: PixelPalette.cyan,
+      expandChild: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              for (final s in PlaybackShelf.values) ...[
+                if (s.index > 0) const SizedBox(width: 6),
+                Expanded(
+                  child: PxChip(
+                    key: ValueKey('shelf-${s.name}'),
+                    label: s.label,
+                    accent: PixelPalette.cyan,
+                    selected: s == _shelf,
+                    onPressed: () => setState(() => _shelf = s),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 10),
+          Expanded(
+            child: switch (_shelf) {
+              PlaybackShelf.mine => _historyList(),
+              PlaybackShelf.famous => _famousList(),
+              PlaybackShelf.link => _linkBox(),
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _historyList() {
+    final games = _history.games;
+    if (games.isEmpty) {
+      return Text(
+        'Games you finish in ChessX land here, along with games people '
+        'share with you. Only games played in this app are kept.',
+        style: _dim,
+      );
+    }
+    return ListView.separated(
+      key: const ValueKey('history-list'),
+      itemCount: games.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 6),
+      itemBuilder: (context, i) {
+        final g = games[i];
+        return PxButton(
+          key: ValueKey('history-${g.id}'),
+          title: g.title,
+          subtitle: [
+            if (g.source == GameSource.shared) 'Shared',
+            _outcome(g),
+            '${g.moveCount} moves',
+            _date(g.playedAt),
+          ].join(' · '),
+          dense: true,
+          selected: _game?.id == g.id,
+          accent: g.source == GameSource.shared
+              ? PixelPalette.cyan
+              : AppColors.accent,
+          onPressed: () => _open(g),
+        );
+      },
+    );
+  }
+
+  Widget _famousList() {
+    return ListView.separated(
+      key: const ValueKey('famous-list'),
+      itemCount: famousGames.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 6),
+      itemBuilder: (context, i) {
+        final f = famousGames[i];
+        return PxButton(
+          key: ValueKey('famous-${f.id}'),
+          title: f.title,
+          subtitle: '${f.event} · ${f.year}',
+          dense: true,
+          selected: _famous?.id == f.id,
+          accent: AppColors.accentHot,
+          onPressed: () => _openFamous(f),
+        );
+      },
+    );
+  }
+
+  Widget _linkBox() {
+    return ListView(
+      children: [
+        Text(
+          'Paste a ChessX link someone sent you (or any PGN) to watch the '
+          'game. It is saved to your games.',
+          style: _dim,
+        ),
+        const SizedBox(height: 10),
+        PxTextField(
+          key: const ValueKey('link-field'),
+          controller: _linkField,
+          label: 'chessx://replay/…',
+          textInputAction: TextInputAction.go,
+          onSubmitted: _openLink,
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: PxButton(
+                title: 'Paste',
+                dense: true,
+                onPressed: () async {
+                  final data = await Clipboard.getData(Clipboard.kTextPlain);
+                  final text = data?.text;
+                  if (text == null || text.isEmpty) return;
+                  _linkField.text = text;
+                  _openLink(text);
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: PxButton(
+                key: const ValueKey('open-link'),
+                title: 'Open',
+                dense: true,
+                primary: true,
+                accent: PixelPalette.cyan,
+                onPressed: () => _openLink(_linkField.text),
+              ),
+            ),
+          ],
+        ),
+        if (_linkError case final error?) ...[
+          const SizedBox(height: 8),
+          Text(error, style: _dim.copyWith(color: AppColors.danger)),
+        ],
+      ],
+    );
+  }
+
+  Widget _viewer({required bool wide}) {
+    final game = _game;
+    if (game == null) return const SizedBox.shrink();
+    final last = _ply == 0 ? null : game.uci[_ply - 1];
+    final board = MiniBoard(
+      key: const ValueKey('playback-board'),
+      fen: _positions[_ply],
+      lastMove: last,
+      flipped: _flipped,
+    );
+    final controls = _controls();
+    final coach = _coachPanel(game);
+    final details = _details(game);
+    final side = coach == null
+        ? details
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              coach,
+              const SizedBox(height: 12),
+              Expanded(child: details),
+            ],
+          );
+    if (!wide) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: board,
+          ),
+          const SizedBox(height: 8),
+          controls,
+          const SizedBox(height: 12),
+          SizedBox(height: coach == null ? 520 : 760, child: side),
+        ],
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, c) {
+        final boardSide = (c.maxHeight - 64).clamp(240.0, c.maxWidth * 0.58);
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: boardSide,
+              child: Column(
+                children: [board, const SizedBox(height: 8), controls],
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(child: side),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _controls() {
+    final end = _positions.length - 1;
+    final playing = _timer != null;
+    Widget button(String key, PxIcons icon, String tip, VoidCallback? on) =>
+        PxIconButton(
+          key: ValueKey(key),
+          icon: icon,
+          tooltip: tip,
+          accent: PixelPalette.cyan,
+          active: key == 'pb-play',
+          enabled: on != null,
+          onPressed: on,
+        );
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        button(
+          'pb-first',
+          PxIcons.first,
+          'Start (Home)',
+          _ply > 0 ? () => _go(0) : null,
+        ),
+        const SizedBox(width: 6),
+        button(
+          'pb-prev',
+          PxIcons.stepBack,
+          'Back (Left)',
+          _ply > 0 ? () => _go(_ply - 1) : null,
+        ),
+        const SizedBox(width: 6),
+        button(
+          'pb-play',
+          playing ? PxIcons.pause : PxIcons.play,
+          playing ? 'Pause (Space)' : 'Play (Space)',
+          _togglePlay,
+        ),
+        const SizedBox(width: 6),
+        button(
+          'pb-next',
+          PxIcons.stepForward,
+          'Forward (Right)',
+          _ply < end ? () => _go(_ply + 1) : null,
+        ),
+        const SizedBox(width: 6),
+        button(
+          'pb-last',
+          PxIcons.last,
+          'End (End)',
+          _ply < end ? () => _go(end) : null,
+        ),
+        const SizedBox(width: 6),
+        button(
+          'pb-flip',
+          PxIcons.flip,
+          'Flip board (F)',
+          () => setState(() => _flipped = !_flipped),
+        ),
+        const SizedBox(width: 10),
+        Text(
+          '$_ply/$end',
+          key: const ValueKey('pb-ply'),
+          style: AppType.label(),
+        ),
+      ],
+    );
+  }
+
+  Widget _details(GameRecord game) {
+    final famous = _famous;
+    final coach = CoachId.values
+        .where((c) => c.title == game.coach)
+        .firstOrNull;
+    return PxPanel(
+      title: famous?.title ?? 'Game',
+      accent: famous != null ? AppColors.accentHot : AppColors.accent,
+      expandChild: true,
+      child: ListView(
+        key: const ValueKey('playback-details'),
+        children: [
+          Text(game.title, style: AppType.display(size: 16, height: 1.2)),
+          const SizedBox(height: 4),
+          Text(
+            [
+              if (game.event != null) game.event!,
+              if (famous != null) '${famous.year}' else _date(game.playedAt),
+              '${game.result}  ${game.resultText ?? ''}'.trim(),
+            ].join(' · '),
+            style: _dim,
+          ),
+          if (game.opening != null) ...[
+            const SizedBox(height: 2),
+            Text(game.opening!, style: AppType.label()),
+          ],
+          if (famous != null) ...[
+            const SizedBox(height: 10),
+            Text(famous.summary, style: _body),
+            const SizedBox(height: 8),
+            const PxHeader('About this game', accent: AppColors.accentHot),
+            const SizedBox(height: 4),
+            Text(famous.why, style: _body),
+          ],
+          if (game.review case final review?) ...[
+            const SizedBox(height: 10),
+            PxBox(
+              fill: AppColors.surface,
+              edge: coach?.accent ?? AppColors.border,
+              shadowDepth: 0,
+              padding: const EdgeInsets.all(8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (coach != null) ...[
+                    CoachPortrait(coach: coach, size: 40),
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(
+                    child: Text(
+                      review,
+                      key: const ValueKey('playback-review'),
+                      style: _body,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          PxHeader(
+            _lines(game).isEmpty ? 'Moves' : 'Moves & commentary',
+            trailing: _lines(game).isEmpty
+                ? null
+                : Text('${_lines(game).length} notes', style: AppType.label()),
+          ),
+          const SizedBox(height: 6),
+          _notation(game),
+          const SizedBox(height: 14),
+          if (game.source != GameSource.famous) ...[
+            PxButton(
+              key: const ValueKey('share-link'),
+              title: 'Copy share link',
+              subtitle: 'Anyone with ChessX can open it',
+              primary: true,
+              accent: PixelPalette.cyan,
+              trailing: const PxIcon(
+                PxIcons.link,
+                size: 16,
+                color: PixelPalette.ink,
+              ),
+              onPressed: () => _copy(
+                game.shareLink(),
+                'Link copied. Send it to anyone with ChessX.',
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+          Row(
+            children: [
+              Expanded(
+                child: PxButton(
+                  key: const ValueKey('copy-pgn'),
+                  title: 'Copy PGN',
+                  dense: true,
+                  onPressed: () => _copy(game.toPgn(), 'PGN copied.'),
+                ),
+              ),
+              if (game.source != GameSource.famous) ...[
+                const SizedBox(width: 8),
+                Expanded(
+                  child: PxButton(
+                    title: 'Remove',
+                    dense: true,
+                    accent: AppColors.danger,
+                    onPressed: () async {
+                      await _history.remove(game.id);
+                      if (!mounted) return;
+                      setState(() => _game = null);
+                      _openFromRoute();
+                    },
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ----------------------------------------------------------------- coach
+
+  /// The coach whose lines play along: the game's own, or the one picked to
+  /// watch a famous game with.
+  CoachId? _speakerFor(GameRecord game) =>
+      _famous != null ? _watcher : CoachId.lookup(game.coach);
+
+  PracticeOpponent? _opponentFor(GameRecord game) =>
+      _famous != null ? null : PracticeOpponent.lookup(game.opponent);
+
+  List<SpokenLine> _lines(GameRecord game) => switch (_famous) {
+    final f? => FamousDialogue.instance.lines(f.id, _watcher),
+    null => game.dialogue,
+  };
+
+  Widget? _coachPanel(GameRecord game) {
+    final coach = _speakerFor(game);
+    final opp = _opponentFor(game);
+    final lines = _lines(game);
+    final famous = _famous;
+    if (lines.isEmpty && famous == null) return null;
+    if (coach == null && opp == null) return null;
+    final said = lines.where((l) => l.ply <= _ply).lastOrNull;
+    final byOpponent = said?.speaker == Speaker.opponent && opp != null;
+    final accent = byOpponent
+        ? opp.accent
+        : (coach?.accent ?? opp?.accent ?? AppColors.accent);
+    final name = byOpponent ? opp.title : (coach?.title ?? opp!.title);
+    final picker = famous == null
+        ? null
+        : FamousDialogue.instance.coachesFor(famous.id);
+    return PxPanel(
+      key: const ValueKey('playback-coach'),
+      title: 'Coach',
+      accent: accent,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (picker != null && picker.isNotEmpty) ...[
+            Text('Watch with', style: AppType.label()),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              children: [
+                for (final c in picker)
+                  Tooltip(
+                    message: c.title,
+                    child: MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: GestureDetector(
+                        key: ValueKey('watch-${c.name}'),
+                        onTap: () => setState(() => _watcher = c),
+                        child: Opacity(
+                          opacity: c == _watcher ? 1 : 0.55,
+                          child: CoachPortrait(coach: c, size: 28),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+          ],
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (byOpponent)
+                OpponentPortrait(opponent: opp, size: 44)
+              else if (coach != null)
+                CoachPortrait(coach: coach, size: 44)
+              else
+                OpponentPortrait(opponent: opp!, size: 44),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name.toUpperCase(),
+                      style: AppType.label(color: accent),
+                    ),
+                    const SizedBox(height: 4),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 160),
+                      child: Text(
+                        said?.text ??
+                            (lines.isEmpty
+                                ? 'No lines for this game yet.'
+                                : 'Step forward and $name will chime in.'),
+                        key: ValueKey(
+                          'playback-coach-line-${said?.ply}-${said?.text.hashCode}',
+                        ),
+                        style: said == null ? _dim : _body,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The moves with each spoken line set right under the move it is about,
+  /// like an annotated game on a blog: a run of moves, a note, then the
+  /// moves pick up again ("12… Nf6").
+  Widget _notation(GameRecord game) {
+    final lines = _lines(game);
+    final byPly = <int, List<(int, SpokenLine)>>{};
+    for (final (i, l) in lines.indexed) {
+      byPly.putIfAbsent(l.ply, () => []).add((i, l));
+    }
+    final current = lines.where((l) => l.ply <= _ply).lastOrNull;
+    final coach = _speakerFor(game);
+    final opp = _opponentFor(game);
+
+    Widget chip(int i) => _MoveChip(
+      key: ValueKey('ply-${i + 1}'),
+      san: game.san[i],
+      grade: i < game.grades.length ? game.grades[i] : null,
+      selected: _ply == i + 1,
+      onTap: () => _go(i + 1),
+    );
+
+    Widget note(int i, SpokenLine l) {
+      final byOpponent = l.speaker == Speaker.opponent && opp != null;
+      return _Note(
+        key: ValueKey('coach-line-$i'),
+        line: l,
+        portrait: byOpponent
+            ? OpponentPortrait(opponent: opp, size: 22)
+            : coach != null
+            ? CoachPortrait(coach: coach, size: 22)
+            : null,
+        name: byOpponent ? opp.title : null,
+        accent: byOpponent
+            ? opp.accent
+            : coach?.accent ?? opp?.accent ?? AppColors.accent,
+        reached: l.ply <= _ply,
+        current: identical(l, current),
+        onTap: () => _go(l.ply),
+      );
+    }
+
+    final blocks = <Widget>[
+      for (final (i, l) in byPly[0] ?? const <(int, SpokenLine)>[]) note(i, l),
+    ];
+    var run = <Widget>[];
+    void flush() {
+      if (run.isEmpty) return;
+      blocks.add(Wrap(spacing: 8, runSpacing: 4, children: run));
+      run = <Widget>[];
+    }
+
+    for (var i = 0; i < game.san.length; i++) {
+      final white = i.isEven;
+      if (white || run.isEmpty) {
+        run.add(
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('${i ~/ 2 + 1}${white ? '.' : '…'}', style: AppType.label()),
+              const SizedBox(width: 2),
+              chip(i),
+              if (white && i + 1 < game.san.length && !byPly.containsKey(i + 1))
+                chip(i + 1),
+            ],
+          ),
+        );
+        if (white && i + 1 < game.san.length && !byPly.containsKey(i + 1)) {
+          i++;
+        }
+      } else {
+        run.add(chip(i));
+      }
+      if (byPly[i + 1] case final notes?) {
+        flush();
+        for (final (n, l) in notes) {
+          blocks.add(note(n, l));
+        }
+      }
+    }
+    run.add(
+      Padding(
+        padding: const EdgeInsets.only(left: 6, top: 3),
+        child: Text(game.result, style: AppType.label(color: AppColors.accent)),
+      ),
+    );
+    flush();
+    return Column(
+      key: const ValueKey('playback-notation'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final b in blocks)
+          Padding(padding: const EdgeInsets.only(bottom: 6), child: b),
+      ],
+    );
+  }
+
+  static String _outcome(GameRecord g) {
+    final white = g.playerWhite;
+    if (g.result == '1/2-1/2') return 'Draw';
+    if (white == null || g.result == '*') return g.result;
+    final won = (g.result == '1-0') == white;
+    return won ? 'Won' : 'Lost';
+  }
+
+  static String _date(DateTime d) {
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    return '${months[d.month - 1]} ${d.day}, ${d.year}';
+  }
+}
+
+/// A spoken line set into the notation under its move.
+class _Note extends StatelessWidget {
+  const _Note({
+    super.key,
+    required this.line,
+    required this.portrait,
+    required this.accent,
+    required this.reached,
+    required this.current,
+    required this.onTap,
+    this.name,
+  });
+
+  final SpokenLine line;
+  final Widget? portrait;
+  final Color accent;
+
+  /// Who said it, when it was not the coach.
+  final String? name;
+
+  /// The board has reached this line's move.
+  final bool reached;
+
+  /// The latest line said at the current move.
+  final bool current;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(8, 5, 8, 5),
+          decoration: BoxDecoration(
+            color: current
+                ? accent.withValues(alpha: 0.16)
+                : AppColors.surface.withValues(alpha: 0.6),
+            border: Border(
+              left: BorderSide(
+                color: reached ? accent : AppColors.border,
+                width: 3,
+              ),
+            ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (portrait case final p?) ...[
+                Opacity(opacity: reached ? 1 : 0.5, child: p),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: Text(
+                  name == null ? line.text : '$name: ${line.text}',
+                  style: (reached ? _body : _dim).copyWith(
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MoveChip extends StatelessWidget {
+  const _MoveChip({
+    super.key,
+    required this.san,
+    required this.grade,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String san;
+  final MoveGrade? grade;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final g = grade;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          color: selected ? AppColors.accent : Colors.transparent,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                san,
+                style: AppType.mono(
+                  color: selected ? PixelPalette.ink : AppColors.textPrimary,
+                ),
+              ),
+              if (g != null && g != MoveGrade.book) ...[
+                const SizedBox(width: 2),
+                GradeCoin(g, size: 12),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+TextStyle get _body => AppType.bodyPrimary(size: AppType.minBody, height: 1.25);
+TextStyle get _dim =>
+    AppType.bodySecondary(size: AppType.minBody, height: 1.25);

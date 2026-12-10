@@ -1,0 +1,202 @@
+{
+  "": {
+    "tags": []
+  },
+  "e2e4": {
+    "tags": ["open_game", "aggressive"]
+  },
+  "e2e4 e7e5": {
+    "tags": ["open_game"]
+  },
+  "e2e4 e7e5 f2f4": {
+    "tags": ["gambit", "aggressive", "trappy", "open_game"]
+  },
+  "e2e4 e7e5 f2f4 e5f4": {
+    "tags": ["gambit", "aggressive", "open_game"]
+  },
+  "e2e4 e7e5 f2f4 d7d5": {
+    "tags": ["counter_gambit", "king_safety_critical", "trappy", "open_game"]
+  },
+  "e2e4 e7e5 f2f4 f8c5": {
+    "tags": ["solid", "king_safety_critical", "open_game"]
+  },
+  "e2e4 e7e5 g1f3": {
+    "tags": ["open_game", "solid"]
+  },
+  "e2e4 e7e5 g1f3 b8c6 f1c4": {
+    "tags": ["open_game", "aggressive", "positional"]
+  },
+  "e2e4 e7e5 g1f3 b8c6 f1b5": {
+    "tags": ["open_game", "positional", "solid"]
+  },
+  "e2e4 e7e5 g1f3 b8c6 f1b5 g8f6": {
+    "tags": ["open_game", "solid", "positional"]
+  },
+  "e2e4 e7e5 g1f3 g8f6": {
+    "tags": ["open_game", "solid", "counter_gambit"]
+  },
+  "e2e4 c7c5": {
+    "tags": ["semi_open", "aggressive", "positional"]
+  },
+  "e2e4 c7c5 g1f3 d7d6": {
+    "tags": ["semi_open", "positional", "aggressive"]
+  },
+  "e2e4 c7c5 g1f3 d7d6 d2d4": {
+    "tags": ["semi_open", "open_game", "aggressive"]
+  },
+  "e2e4 c7c5 g1f3 b8c6": {
+    "tags": ["semi_open", "positional"]
+  },
+  "e2e4 c7c5 g1f3 e7e6": {
+    "tags": ["semi_open", "positional", "solid"]
+  },
+  "e2e4 c7c5 b1c3": {
+    "tags": ["semi_open", "closed", "positional"]
+  },
+  "e2e4 e7e6": {
+    "tags": ["semi_open", "solid", "closed"]
+  },
+  "e2e4 e7e6 d2d4 d7d5": {
+    "tags": ["semi_open", "closed", "positional"]
+  },
+  "e2e4 e7e6 d2d4 d7d5 b1c3": {
+    "tags": ["closed", "positional"]
+  },
+  "e2e4 c7c6": {
+    "tags": ["semi_open", "solid"]
+  },
+  "e2e4 c7c6 d2d4 d7d5": {
+    "tags": ["semi_open", "solid", "positional"]
+  },
+  "e2e4 d7d5": {
+    "tags": ["semi_open", "aggressive", "trappy"]
+  },
+  "e2e4 d7d5 e4d5": {
+    "tags": ["semi_open", "open_game"]
+  },
+  "e2e4 g8f6": {
+    "tags": ["semi_open", "trappy", "positional"]
+  },
+  "e2e4 g7g6": {
+    "tags": ["semi_open", "positional", "aggressive"]
+  },
+  "d2d4": {
+    "tags": ["closed", "positional", "solid"]
+  },
+  "d2d4 d7d5": {
+    "tags": ["closed", "positional"]
+  },
+  "d2d4 d7d5 c2c4": {
+    "tags": ["gambit", "positional", "aggressive"]
+  },
+  "d2d4 d7d5 c2c4 e7e6": {
+    "tags": ["positional", "solid", "closed"]
+  },
+  "d2d4 d7d5 c2c4 d5c4": {
+    "tags": ["gambit", "aggressive", "open_game"]
+  },
+  "d2d4 d7d5 c2c4 c7c6": {
+    "tags": ["solid", "positional", "semi_open"]
+  },
+  "d2d4 g8f6": {
+    "tags": ["closed", "positional"]
+  },
+  "d2d4 g8f6 c2c4 e7e6": {
+    "tags": ["closed", "positional", "solid"]
+  },
+  "d2d4 g8f6 c2c4 g7g6": {
+    "tags": ["closed", "positional", "aggressive"]
+  },
+  "d2d4 g8f6 c2c4 c7c5": {
+    "tags": ["semi_open", "aggressive", "positional"]
+  },
+  "d2d4 f7f5": {
+    "tags": ["closed", "aggressive", "positional"]
+  },
+  "c2c4": {
+    "tags": ["positional", "solid", "closed"]
+  },
+  "c2c4 c7c5": {
+    "tags": ["positional", "solid", "semi_open"]
+  },
+  "c2c4 e7e5": {
+    "tags": ["positional", "open_game", "aggressive"]
+  },
+  "c2c4 g8f6": {
+    "tags": ["positional", "solid"]
+  },
+  "g1f3": {
+    "tags": ["positional", "solid"]
+  },
+  "g1f3 d7d5": {
+    "tags": ["positional", "solid"]
+  },
+  "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6": {
+    "tags": ["open_game", "trappy", "aggressive"]
+  },
+  "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5": {
+    "tags": ["trappy", "aggressive", "king_safety_critical"],
+    "trap": {
+      "for": "black",
+      "rationale": "Fried Liver / Lolli motifs — Black must know the theory or get crushed on f7.",
+      "severity": "warn"
+    }
+  },
+  "e2e4 e7e5 g1f3 g8f6 f3e5 b8c6": {
+    "tags": ["trappy", "open_game"],
+    "trap": {
+      "for": "white",
+      "rationale": "Halloween Gambit / wild piece sacs — know the line before grabbing.",
+      "severity": "warn"
+    }
+  },
+  "e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 b2b4": {
+    "tags": ["gambit", "aggressive", "trappy"],
+    "trap": {
+      "for": "black",
+      "rationale": "Evans Gambit — accepting without preparation is dangerous.",
+      "severity": "warn"
+    }
+  },
+  "d2d4 d7d5 c2c4 e7e6 b1c3 g8f6 c1g5 b8d7 e2e3 c7c6 f1d3 d5c4": {
+    "tags": ["trappy", "positional"],
+    "trap": {
+      "for": "white",
+      "rationale": "Elephant Trap — White must not grab the 'free' queen after ...Qa5+ ideas.",
+      "severity": "avoid"
+    }
+  },
+  "e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3 e8g8 c2c3 d7d6 h2h3": {
+    "tags": ["positional", "solid", "open_game"]
+  },
+  "e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6": {
+    "tags": ["semi_open", "aggressive", "positional"]
+  },
+  "e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 g7g6": {
+    "tags": ["semi_open", "positional", "aggressive"]
+  },
+  "f2f3 e7e5 g2g4": {
+    "tags": ["trappy"],
+    "trap": {
+      "for": "white",
+      "rationale": "Fool's Mate pattern — never open the king diagonal like this.",
+      "severity": "avoid"
+    }
+  },
+  "e2e4 e7e5 g1f3 b8c6 f1c4 d7d6 b1c3 c8g4 h2h3 g4h5 f3e5": {
+    "tags": ["trappy", "aggressive"],
+    "trap": {
+      "for": "black",
+      "rationale": "Legal's Mate family — loose bishop on h5 can drop the queen.",
+      "severity": "avoid"
+    }
+  },
+  "e2e4 e7e5 g1f3 b8c6 f1b5 g8f6 e1g1 f8c5": {
+    "tags": ["open_game", "trappy"],
+    "trap": {
+      "for": "white",
+      "rationale": "Fishing Pole motifs appear after ...Ng4 ideas — watch h-file attacks.",
+      "severity": "warn"
+    }
+  }
+}

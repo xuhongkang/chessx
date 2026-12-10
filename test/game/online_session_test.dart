@@ -1,0 +1,106 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:chessx/automation/adapters/platform_adapter.dart';
+import 'package:chessx/game/game_session.dart';
+
+import '../support/fake_session.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('side event puts the player on Black and waits for White', () async {
+    final h = await SessionHarness.start(platform: ChessPlatform.lichess);
+    await h.emit(const SideEvent(playerWhite: false));
+    expect(h.session.orientationWhite, isFalse);
+    expect(h.session.isPlayerToMove, isFalse);
+
+    await h.emit(const MovesEvent(moves: ['e4'], url: 'test://game'));
+    expect(h.session.isPlayerToMove, isTrue);
+    await h.session.onDragDrop('e7', 'e5');
+    expect(h.adapter.played, ['e7e5']);
+    await h.dispose();
+  });
+
+  test('a reloaded game page does not restart the game', () async {
+    final h = await SessionHarness.start(platform: ChessPlatform.lichess);
+    await h.emit(const SideEvent(playerWhite: false));
+    await h.emit(const MovesEvent(moves: ['e4', 'e5'], url: 'test://game'));
+    await h.emit(const MatchFoundEvent(url: 'test://game'));
+    expect(h.session.sanMoves, ['e4', 'e5']);
+    expect(h.session.orientationWhite, isFalse);
+
+    await h.emit(const MatchFoundEvent(url: 'test://next'));
+    expect(h.session.sanMoves, isEmpty);
+    expect(h.session.orientationWhite, isTrue);
+    await h.dispose();
+  });
+
+  test('a checking move from the site reaches the board', () async {
+    final h = await SessionHarness.start(platform: ChessPlatform.chesscom);
+    await h.emit(const SideEvent(playerWhite: false));
+    const line = [
+      'e4', 'c6', 'd4', 'd5', 'Nc3', 'dxe4', 'Nxe4', 'Bf5', //
+      'Ng5', 'h6', 'Nxf7', 'Kxf7', 'Bc4+',
+    ];
+    await h.emit(const MovesEvent(moves: line, url: 'test://game'));
+    expect(h.session.sanMoves, hasLength(13));
+    expect(h.session.isPlayerToMove, isTrue);
+
+    await h.session.onDragDrop('e7', 'e6');
+    expect(h.adapter.played, ['e7e6']);
+    await h.emit(
+      const MovesEvent(moves: [...line, 'e6', 'Qh5+'], url: 'test://game'),
+    );
+    expect(h.session.sanMoves.last, 'Qh5+');
+    expect(h.session.isPlayerToMove, isTrue);
+    await h.dispose();
+  });
+
+  test("the site's position wins over a move list we can't replay", () async {
+    final h = await SessionHarness.start(platform: ChessPlatform.chesscom);
+    await h.emit(const SideEvent(playerWhite: false));
+    await h.emit(
+      const MovesEvent(
+        moves: ['e4', '???'],
+        url: 'test://game',
+        fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2',
+      ),
+    );
+    expect(
+      h.session.chess.fen.split(' ').take(2).join(' '),
+      'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w',
+    );
+    expect(h.session.isPlayerToMove, isFalse);
+    await h.dispose();
+  });
+
+  test('a stale repeat does not take back the move just played', () async {
+    final h = await SessionHarness.start(platform: ChessPlatform.chesscom);
+    await h.emit(const SideEvent(playerWhite: false));
+    await h.emit(const MovesEvent(moves: ['e4'], url: 'test://game'));
+    await h.session.onDragDrop('e7', 'e5');
+    await h.emit(const MovesEvent(moves: ['e4'], url: 'test://game'));
+    expect(h.session.sanMoves, ['e4', 'e5']);
+    await h.dispose();
+  });
+
+  test('a repeated list heals a missed update', () async {
+    final h = await SessionHarness.start(platform: ChessPlatform.lichess);
+    await h.emit(const SideEvent(playerWhite: false));
+    await h.emit(const MovesEvent(moves: ['e4'], url: 'test://game'));
+    await h.emit(
+      const MovesEvent(moves: ['e4', 'e5', 'Nf3'], url: 'test://game'),
+    );
+    expect(h.session.sanMoves, ['e4', 'e5', 'Nf3']);
+    expect(h.session.isPlayerToMove, isTrue);
+    await h.dispose();
+  });
+
+  test('game over from the site ends the session', () async {
+    final h = await SessionHarness.start(platform: ChessPlatform.lichess);
+    await h.emit(const GameOverEvent(result: 'White wins by resignation'));
+    expect(h.session.phase, SessionPhase.ended);
+    expect(h.session.gameResult, 'White wins by resignation');
+    await h.dispose();
+  });
+}

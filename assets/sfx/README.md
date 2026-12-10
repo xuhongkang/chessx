@@ -1,0 +1,44 @@
+# Sound effects
+
+Tones synthesized for ChessX by `tool/gen_sfx.py` (sine, pulse,
+triangle and noise voices). Public domain: free to use, remix, and
+redistribute with no attribution required.
+
+Regenerate after editing the note tables:
+
+```bash
+python3 tool/gen_sfx.py
+```
+
+| File | Intent (via FeedbackSystem) |
+|---|---|
+| `soft_press.wav` | `keywordHover` |
+| `select.wav` | `uiHover` |
+| `click.wav` | `uiPress` |
+| `whoosh_open.wav` | `questOpen` |
+| `whoosh_close.wav` | `questClose` |
+| `soft_engage.wav` / `soft_release.wav` | `keywordBoardEngage` / `keywordBoardClear` |
+| `confirm.wav` | `questConfirm` |
+| `notify.wav` | `notify` |
+| `badge.wav` | `badgeEarn` |
+| `move.wav` | `move` |
+| `capture.wav` | `capture` |
+| `check.wav` | `check` |
+| `castle.wav` | `castle` |
+| `promote.wav` | `promote` |
+| `game_start.wav` | `gameStart` |
+| `win.wav` / `lose.wav` / `draw.wav` | `gameWin` / `gameLose` / `gameDraw` |
+| `low_time.wav` | `lowTime` |
+| `illegal.wav` | `illegal` |
+| `tick.wav` | `tick` (keyboard menu navigation) |
+| `tactic.wav` | `tactic` (fork / pin / skewer call-out) |
+| `brilliant.wav` | `gradeBrilliant` (!! and !) |
+| `blunder.wav` | `gradeBlunder` (? and ??) |
+| `objective.wav` | `objectiveDone` |
+| `coach.wav` | `coachSpeak` (soft two-note "mm-hm") |
+
+Frequent UI sounds (hover, keyword hover, click, tick, board preview) are
+sine-based, soft-attacked and low-passed so they stay warm and quiet;
+chiptune voices are reserved for game events and rewards.
+
+Do not play these from widgets directly — emit `FeedbackIntent`s.

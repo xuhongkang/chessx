@@ -1,0 +1,201 @@
+name: Release
+
+# Run by hand from the Actions tab: tests, builds every platform, then
+# publishes a GitHub release tagged v<version> with the builds attached.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, e.g. 1.2.0 (tagged as v1.2.0)"
+        required: true
+      prerelease:
+        description: "Mark as a pre-release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: "3.50.1"
+  VERSION: ${{ inputs.version }}
+  BUILD_NUMBER: ${{ github.run_number }}
+
+jobs:
+  check:
+    name: Analyze and test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate version
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Version must look like 1.2.3 (got '$VERSION')"; exit 1
+          fi
+      - uses: actions/checkout@v4
+      - name: Tag must be new
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "::error::Release v$VERSION already exists"; exit 1
+          fi
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze lib test
+      - run: flutter test --exclude-tags visual,manual
+
+  build:
+    name: Build ${{ matrix.name }}
+    needs: check
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-latest
+            target: macos
+          - name: Windows
+            os: windows-latest
+            target: windows
+          - name: Linux
+            os: ubuntu-latest
+            target: linux
+          - name: Android
+            os: ubuntu-latest
+            target: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux build dependencies
+        if: matrix.target == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config \
+            libgtk-3-dev liblzma-dev libstdc++-12-dev \
+            libsecret-1-dev libjsoncpp-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+
+      - name: Java for Android
+        if: matrix.target == 'android'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+
+      - name: Build macOS
+        if: matrix.target == 'macos'
+        run: |
+          flutter build macos --release --build-name "$VERSION" --build-number "$BUILD_NUMBER"
+          ditto -c -k --sequesterRsrc --keepParent \
+            build/macos/Build/Products/Release/chessx.app "ChessX-$VERSION-macos.zip"
+
+      - name: Build Windows
+        if: matrix.target == 'windows'
+        shell: pwsh
+        run: |
+          flutter build windows --release --build-name "$env:VERSION" --build-number "$env:BUILD_NUMBER"
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "ChessX-$env:VERSION-windows-x64.zip"
+
+      - name: Build Linux
+        if: matrix.target == 'linux'
+        run: |
+          flutter build linux --release --build-name "$VERSION" --build-number "$BUILD_NUMBER"
+          tar -czf "ChessX-$VERSION-linux-x64.tar.gz" -C build/linux/x64/release bundle
+
+      - name: Android signing key
+        if: matrix.target == 'android'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret; the APK is signed with a debug key."
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/upload.jks
+          {
+            echo "storeFile=upload.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+          } > android/key.properties
+
+      - name: Build Android
+        if: matrix.target == 'android'
+        run: |
+          flutter build apk --release --build-name "$VERSION" --build-number "$BUILD_NUMBER"
+          cp build/app/outputs/flutter-apk/app-release.apk "ChessX-$VERSION-android.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chessx-${{ matrix.target }}
+          path: |
+            ChessX-*.zip
+            ChessX-*.tar.gz
+            ChessX-*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          ls -la dist
+          cat > notes.md <<EOF
+          ## Downloads
+
+          | Platform | File |
+          |---|---|
+          | macOS (Apple Silicon + Intel) | \`ChessX-$VERSION-macos.zip\` |
+          | Windows (x64) | \`ChessX-$VERSION-windows-x64.zip\` |
+          | Linux (x64) | \`ChessX-$VERSION-linux-x64.tar.gz\` |
+          | Android | \`ChessX-$VERSION-android.apk\` |
+
+          These builds are not code-signed by Apple or Microsoft:
+          - **macOS:** unzip, then right-click chessx.app and choose **Open** the first time
+            (or run \`xattr -dr com.apple.quarantine chessx.app\`).
+          - **Windows:** unzip and run \`chessx.exe\`; if SmartScreen appears, choose
+            **More info → Run anyway**.
+          - **Linux:** extract and run \`bundle/chessx\`. Online play (Lichess /
+            Chess.com) needs a web view, which Linux does not have yet; practice works.
+          - **Android:** allow installs from your browser or file manager, then open the APK.
+
+          The chess engine (Stockfish) is installed from inside the app on first use.
+          EOF
+          FLAGS=()
+          if [ "$PRERELEASE" = "true" ]; then FLAGS+=(--prerelease); fi
+          gh release create "v$VERSION" dist/* \
+            --target "$GITHUB_SHA" \
+            --title "ChessX $VERSION" \
+            --notes-file notes.md \
+            --generate-notes \
+            "${FLAGS[@]}"

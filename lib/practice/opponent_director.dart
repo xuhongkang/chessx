@@ -1,0 +1,288 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+
+import 'package:chessx/coach/agnes_client.dart';
+import 'package:chessx/coach/agnes_key_store.dart';
+import 'package:chessx/coach/coach_cast.dart';
+import 'package:chessx/coach/coach_dialogue.dart';
+import 'package:chessx/coach/coach_director.dart';
+import 'package:chessx/practice/practice_opponents.dart';
+import 'package:chessx/tactics/move_insight.dart';
+import 'package:chessx/tactics/position_grade.dart';
+import 'package:chessx/ui/feedback/feedback_intent.dart';
+import 'package:chessx/ui/feedback/game_feedback_watcher.dart';
+
+class OpponentLine {
+  const OpponentLine(this.cue, this.text, this.ply, {this.ai = false});
+  final CoachCue cue;
+  final String text;
+  final int ply;
+  final bool ai;
+}
+
+/// Writes an opponent's line for a moment. Never sees the position, so it
+/// can't give hints.
+abstract class OpponentDialogue {
+  bool get available;
+  Future<String?> say(PracticeOpponent who, String moment, String example);
+}
+
+/// The practice opponent's voice across the board. Same pace as a coach
+/// ([CoachDirector.budget] lines a game, spaced out, never repeated), but it
+/// only ever reacts: no talking points, no squares, no advice.
+class OpponentDirector extends ChangeNotifier {
+  OpponentDirector({math.Random? random, this.dialogue})
+    : _rng = random ?? math.Random();
+
+  static const budget = CoachDirector.budget;
+  static const aiBudget = 4;
+  static const aiGap = CoachDirector.aiGap;
+
+  OpponentDialogue? dialogue;
+  final math.Random _rng;
+
+  PracticeOpponent? opponent;
+  OpponentLine? current;
+  final List<OpponentLine> history = [];
+
+  int _seenPly = 0;
+  int _lastPly = -99;
+  int _lastAiPly = -99;
+  int aiUsed = 0;
+  int _myMoves = 0;
+  bool _ended = false;
+  bool _aheadArmed = true;
+  bool _behindArmed = true;
+  bool _castled = false;
+  int _generation = 0;
+  final Map<CoachCue, int> _uses = {};
+  final Set<String> _spoken = {};
+
+  bool get active => opponent != null;
+
+  void begin(PracticeOpponent? who) {
+    opponent = who;
+    current = null;
+    history.clear();
+    _seenPly = 0;
+    _lastPly = -99;
+    _lastAiPly = -99;
+    aiUsed = 0;
+    _myMoves = 0;
+    _ended = false;
+    _aheadArmed = true;
+    _behindArmed = true;
+    _castled = false;
+    _generation++;
+    _uses.clear();
+    _spoken.clear();
+    if (who != null) _say(CoachCue.start, 0, force: true);
+    notifyListeners();
+  }
+
+  void observe(CoachSnapshot s) {
+    if (opponent == null || _ended) return;
+    final cues = <CoachCue>[];
+    for (var i = _seenPly; i < s.plies; i++) {
+      final ins = s.insights[i];
+      if (ins == null) continue;
+      final yours = ins.byWhite == s.playerWhite;
+      if (!yours) {
+        if (ins.grade == MoveGrade.blunder) cues.add(CoachCue.theirBlunder);
+        continue;
+      }
+      _myMoves++;
+      switch (ins.grade) {
+        case MoveGrade.brilliant:
+          cues.add(CoachCue.brilliant);
+        case MoveGrade.great:
+          cues.add(CoachCue.great);
+        case MoveGrade.blunder:
+          cues.add(CoachCue.blunder);
+        case MoveGrade.mistake:
+          cues.add(CoachCue.mistake);
+        default:
+          break;
+      }
+      if (ins.tactics.isNotEmpty) cues.add(CoachCue.tactic);
+    }
+    if (s.plies > _seenPly) _seenPly = s.plies;
+    if (s.castled && !_castled) {
+      _castled = true;
+      cues.add(CoachCue.castled);
+    }
+
+    final g = s.grade;
+    if (g != null) {
+      final winning = g == PositionGrade.a || g == PositionGrade.aPlus;
+      final losing = g == PositionGrade.dMinus || g == PositionGrade.f;
+      if (winning && _aheadArmed && _myMoves > 3) {
+        _aheadArmed = false;
+        cues.add(CoachCue.ahead);
+      }
+      if (losing && _behindArmed && _myMoves > 3) {
+        _behindArmed = false;
+        cues.add(CoachCue.behind);
+      }
+      if (g.index >= PositionGrade.c.index) _aheadArmed = true;
+      if (g.index <= PositionGrade.c.index) _behindArmed = true;
+    }
+
+    if (s.result case final result?) {
+      _ended = true;
+      final cue = switch (classifyResult(result, playerWhite: s.playerWhite)) {
+        FeedbackIntent.gameWin => CoachCue.win,
+        FeedbackIntent.gameLose => CoachCue.loss,
+        _ => CoachCue.draw,
+      };
+      _say(cue, s.plies, force: true);
+      notifyListeners();
+      return;
+    }
+
+    if (cues.isEmpty && s.plies - _lastPly >= 18 && s.plies > 8) {
+      cues.add(CoachCue.idle);
+    }
+    cues.sort((a, b) => _priority(b).compareTo(_priority(a)));
+    for (final cue in cues) {
+      if (_say(cue, s.plies)) break;
+    }
+    notifyListeners();
+  }
+
+  static int _priority(CoachCue c) => switch (c) {
+    CoachCue.brilliant || CoachCue.blunder => 8,
+    CoachCue.theirBlunder || CoachCue.tactic => 6,
+    CoachCue.great => 5,
+    CoachCue.mistake || CoachCue.ahead || CoachCue.behind => 4,
+    CoachCue.castled => 2,
+    _ => 1,
+  };
+
+  static int _maxUses(CoachCue c) => switch (c) {
+    CoachCue.idle || CoachCue.great || CoachCue.blunder => 2,
+    CoachCue.tactic || CoachCue.brilliant => 2,
+    CoachCue.ahead || CoachCue.behind => 2,
+    _ => 1,
+  };
+
+  static String? _moment(CoachCue cue) => switch (cue) {
+    CoachCue.start => 'The game is about to start. Greet your opponent.',
+    CoachCue.great => 'Your opponent just played a strong move against you.',
+    CoachCue.brilliant =>
+      'Your opponent just played a brilliant, surprising move against you.',
+    CoachCue.blunder => 'Your opponent just made a big mistake.',
+    CoachCue.mistake => 'Your opponent just made a small inaccuracy.',
+    CoachCue.theirBlunder => 'You just made a big mistake yourself.',
+    CoachCue.tactic => 'Your opponent just caught you with a tactic.',
+    CoachCue.ahead => 'Your opponent has pulled clearly ahead of you.',
+    CoachCue.behind => 'You have pulled clearly ahead of your opponent.',
+    CoachCue.idle => 'A quiet moment in the game. Make small talk.',
+    CoachCue.win => 'You just lost the game to your opponent.',
+    CoachCue.loss => 'You just won the game against your opponent.',
+    CoachCue.draw => 'The game just ended in a draw.',
+    _ => null,
+  };
+
+  bool _wantsDialogue(CoachCue cue, int ply, {required bool force}) {
+    final d = dialogue;
+    if (d == null || !d.available || _moment(cue) == null) return false;
+    if (aiUsed >= aiBudget) return false;
+    return force || ply - _lastAiPly >= aiGap;
+  }
+
+  bool _say(CoachCue cue, int ply, {bool force = false}) {
+    final who = opponent;
+    if (who == null) return false;
+    if (!force) {
+      if (history.length >= budget - 1) return false;
+      final gap = _priority(cue) >= 6 ? 2 : 5;
+      if (ply - _lastPly < gap) return false;
+      if ((_uses[cue] ?? 0) >= _maxUses(cue)) return false;
+    }
+    final pool = who.lines(cue).where((l) => !_spoken.contains(l)).toList();
+    if (pool.isEmpty) return false;
+    final raw = pool[_rng.nextInt(pool.length)];
+    _spoken.add(raw);
+    _lastPly = ply;
+    _uses[cue] = (_uses[cue] ?? 0) + 1;
+    final line = OpponentLine(cue, raw, ply);
+    if (_wantsDialogue(cue, ply, force: force) && cue != CoachCue.start) {
+      unawaited(_write(cue, ply, line));
+    } else {
+      _push(line);
+    }
+    return true;
+  }
+
+  Future<void> _write(CoachCue cue, int ply, OpponentLine fallback) async {
+    final gen = _generation;
+    _lastAiPly = ply;
+    aiUsed++;
+    String? text;
+    try {
+      text = await dialogue!.say(opponent!, _moment(cue)!, fallback.text);
+    } catch (_) {
+      text = null;
+    }
+    if (gen != _generation) return;
+    _push(text == null ? fallback : OpponentLine(cue, text, ply, ai: true));
+  }
+
+  void _push(OpponentLine line) {
+    history.add(line);
+    current = line;
+    notifyListeners();
+  }
+}
+
+String opponentSystemPrompt(PracticeOpponent who) =>
+    'You are ${who.title}, ${who.role.toLowerCase()}, age ${who.age}, '
+    'playing a casual chess game AGAINST the person you are talking to. '
+    '${who.blurb} ${who.background}\n'
+    'Voice: ${who.voice}\n'
+    'Attitude: ${who.attitude.blurb}\n'
+    'Rules:\n'
+    '- You speak out loud across the board to your opponent ("you"). One '
+    'short sentence, under 18 words. Plain text, no emojis.\n'
+    '- You are their opponent, never their coach: never give advice, hints, '
+    'warnings, or plans. Never mention squares, moves, or where pieces are.\n'
+    '- Teasing is fine if it fits your attitude, but keep it playful and '
+    'kind underneath; no insults about the person.\n'
+    '- Stay in character through personality and attitude. Talk like a '
+    'normal person in plain English: no accents, dialect, foreign words or '
+    'catchphrases.';
+
+class AgnesOpponentDialogue implements OpponentDialogue {
+  AgnesOpponentDialogue({AgnesClient? client, AgnesKeyStore? keys})
+    : _client = client ?? AgnesClient(),
+      _keys = keys ?? AgnesKeyStore.instance;
+
+  final AgnesClient _client;
+  final AgnesKeyStore _keys;
+
+  @override
+  bool get available => _keys.hasKey;
+
+  @override
+  Future<String?> say(
+    PracticeOpponent who,
+    String moment,
+    String example,
+  ) async {
+    final key = _keys.key;
+    if (key == null || key.isEmpty) return null;
+    final raw = await _client.complete(
+      apiKey: key,
+      system: opponentSystemPrompt(who),
+      user:
+          'Moment: $moment\nSomething you might say: "$example"\n'
+          'Your line (new words, same spirit):',
+      temperature: 0.8,
+    );
+    if (raw == null) return null;
+    return guardCoachLine(raw, allowed: const {});
+  }
+}

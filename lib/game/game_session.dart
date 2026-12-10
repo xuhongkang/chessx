@@ -1,0 +1,967 @@
+import 'dart:async';
+
+import 'package:chess/chess.dart' as ch;
+import 'package:flutter/foundation.dart';
+
+import 'package:chessx/automation/adapters/mock_dom_adapter.dart';
+import 'package:chessx/automation/adapters/platform_adapter.dart';
+import 'package:chessx/automation/selectors/selector_pack.dart';
+import 'package:chessx/board/board_arrow.dart';
+import 'package:chessx/coach/coach_cast.dart';
+import 'package:chessx/coach/coach_director.dart';
+import 'package:chessx/coach/coach_dialogue.dart';
+import 'package:chessx/coach/coach_reader.dart';
+import 'package:chessx/practice/opponent_director.dart';
+import 'package:chessx/practice/practice_opponents.dart';
+import 'package:chessx/practice/practice_progress.dart';
+import 'package:chessx/engine/stockfish_analyst.dart';
+import 'package:chessx/engine/practice_difficulty.dart';
+import 'package:chessx/game/game_phase.dart';
+import 'package:chessx/history/game_history.dart';
+import 'package:chessx/history/game_record.dart';
+import 'package:chessx/keywords/keyword_definition.dart';
+import 'package:chessx/keywords/keyword_registry.dart';
+import 'package:chessx/objectives/call_reader.dart';
+import 'package:chessx/objectives/models.dart';
+import 'package:chessx/objectives/objectives_controller.dart';
+import 'package:chessx/objectives/objectives_store.dart';
+import 'package:chessx/objectives/position_heuristics.dart';
+import 'package:chessx/openings/book_stars.dart';
+import 'package:chessx/openings/opening_repository.dart';
+import 'package:chessx/tactics/move_insight.dart';
+import 'package:chessx/tactics/position_grade.dart';
+import 'package:chessx/ui/feedback/feedback_intent.dart';
+import 'package:chessx/ui/feedback/game_feedback_watcher.dart';
+import 'package:chessx/ui/settings/app_settings.dart';
+
+export 'package:chessx/board/board_arrow.dart';
+
+enum SessionPhase { idle, signingIn, lobby, searching, playing, ended, error }
+
+class GameSession extends ChangeNotifier {
+  GameSession({
+    required this.adapter,
+    required this.openings,
+    required this.objectivesStore,
+    PositionAnalyst? analyst,
+    GameHistory? history,
+  }) : objectives = ObjectivesController(store: objectivesStore),
+       analyst = analyst ?? PositionAnalyst.platform(),
+       history = history ?? GameHistory.instance {
+    objectives.addListener(notifyListeners);
+    coach
+      ..dialogue = AgnesDialogue()
+      ..briefer = coachBrief
+      ..addListener(notifyListeners)
+      ..addListener(_onCoachForRecord);
+    opponentVoice
+      ..dialogue = AgnesOpponentDialogue()
+      ..addListener(notifyListeners)
+      ..addListener(_onCoachForRecord);
+    BookStars.instance.addListener(_onStars);
+  }
+
+  void _onStars() {
+    openingCards = openings.nextMoves(
+      uciMoves,
+      starred: BookStars.instance.paths,
+    );
+    notifyListeners();
+  }
+
+  final ChessPlatformAdapter adapter;
+  final OpeningRepository openings;
+  final ObjectivesStore objectivesStore;
+  final ObjectivesController objectives;
+
+  /// Backseat character for this game (see [AppSettings.coach]).
+  final CoachDirector coach = CoachDirector();
+
+  /// The practice opponent's voice (practice games only).
+  final OpponentDirector opponentVoice = OpponentDirector();
+
+  /// Who you face in practice (see [AppSettings.opponent]).
+  PracticeOpponent get practiceOpponent {
+    final o = PracticeOpponent.byName(AppSettings.instance.opponent);
+    return o != null && PracticeProgress.instance.unlocked(o.tier)
+        ? o
+        : PracticeOpponent.tommy;
+  }
+
+  /// The practice tier this game's win opened, for the results screen.
+  PracticeTier? unlockedTier;
+
+  void selectPracticeOpponent(PracticeOpponent o) {
+    AppSettings.instance.update(opponent: o.name);
+    selectPracticeDifficulty(o.difficulty);
+  }
+
+  /// Full-strength engine reads for the coach (desktop only).
+  final PositionAnalyst? analyst;
+
+  /// Where finished games go for playback and sharing.
+  final GameHistory history;
+
+  /// This game's entry in [history], once it is over.
+  GameRecord? record;
+
+  SessionPhase phase = SessionPhase.idle;
+  PlayerProfile? profile;
+  String? errorMessage;
+  TimeControlOption? selectedTimeControl;
+  PracticeDifficulty practiceDifficulty = PracticeDifficulty.club;
+  bool opponentThinking = false;
+
+  final ch.Chess chess = ch.Chess();
+  List<String> sanMoves = [];
+  DateTime? _lastLocalMoveAt;
+  List<String> uciMoves = [];
+  String whiteClock = '--:--';
+  String blackClock = '--:--';
+  String? gameResult;
+  bool orientationWhite = true;
+
+  String? selectedSquare;
+  Set<String> legalTargets = {};
+  Set<String> highlights = {};
+  List<BoardArrow> arrows = [];
+  String? arrowStart;
+
+  /// Transient keyword theatre (highlight or demo FEN). Cleared on mouse leave.
+  KeywordBoardEffect? keywordEffect;
+
+  /// Who owns [keywordEffect] so nested hovers don't clobber each other wrongly.
+  String? keywordEffectOwner;
+
+  /// Stack so objective-row highlight restores after a nested keyword demo.
+  final List<({String owner, KeywordBoardEffect effect})> _keywordEffectStack =
+      [];
+
+  List<OpeningCard> openingCards = [];
+
+  /// Grade + tactics per ply index, filled in as moves arrive.
+  final Map<int, MoveInsight> insights = {};
+
+  /// Static evaluation of the current position (centipawns, White's side)
+  /// and of the one before it, for the trend arrow.
+  int? positionEval;
+  int? previousEval;
+  String? _evalFen;
+
+  /// Letter grade of the position for the player.
+  PositionGrade? get playerGrade {
+    final cp = positionEval;
+    if (cp == null) return null;
+    return PositionGrade.fromCentipawns(orientationWhite ? cp : -cp);
+  }
+
+  /// +1 improving, -1 worsening, 0 steady (from the player's side).
+  int get gradeTrend {
+    final now = positionEval;
+    final before = previousEval;
+    if (now == null || before == null) return 0;
+    final delta = (now - before) * (orientationWhite ? 1 : -1);
+    return delta >= 60 ? 1 : (delta <= -60 ? -1 : 0);
+  }
+
+  MoveInsight? get lastInsight =>
+      uciMoves.isEmpty ? null : insights[uciMoves.length - 1];
+
+  StreamSubscription<MatchEvent>? _sub;
+  String? _matchUrl;
+
+  GamePhase get gamePhase => detectGamePhase(chess);
+
+  bool get isPlayerToMove {
+    if (phase != SessionPhase.playing) return false;
+    if (opponentThinking) return false;
+    final playerColor = orientationWhite ? ch.Color.WHITE : ch.Color.BLACK;
+    return chess.turn == playerColor;
+  }
+
+  void selectPracticeDifficulty(PracticeDifficulty difficulty) {
+    practiceDifficulty = difficulty;
+    final a = adapter;
+    if (a is MockDomAdapter) {
+      a.setDifficulty(difficulty);
+    }
+    notifyListeners();
+  }
+
+  Future<void> startListening() async {
+    await _sub?.cancel();
+    _sub = adapter.events().listen(_onEvent);
+  }
+
+  void _onEvent(MatchEvent e) {
+    switch (e) {
+      case AuthEvent(:final loggedIn, :final profile):
+        if (loggedIn && profile != null) {
+          this.profile = profile;
+          if (phase == SessionPhase.signingIn) phase = SessionPhase.lobby;
+          notifyListeners();
+        }
+      case SearchingEvent():
+        phase = SessionPhase.searching;
+        notifyListeners();
+      case SeekCancelledEvent():
+        phase = SessionPhase.lobby;
+        notifyListeners();
+      case MatchFoundEvent(:final url):
+        // The site page can reload mid-game and announce it again.
+        if (!adapter.platform.isPractice &&
+            phase == SessionPhase.playing &&
+            url == _matchUrl) {
+          return;
+        }
+        _matchUrl = url;
+        phase = SessionPhase.playing;
+        orientationWhite = true;
+        whiteClock = '--:--';
+        blackClock = '--:--';
+        opponentThinking = false;
+        chess.reset();
+        sanMoves = [];
+        uciMoves = [];
+        gameResult = null;
+        record = null;
+        unlockedTier = null;
+        final who = CoachId.lookup(AppSettings.instance.coach);
+        coach.begin(who);
+        opponentVoice.begin(
+          adapter.platform.isPractice ? practiceOpponent : null,
+        );
+        objectives
+          ..level = who?.level ?? CoachLevel.forRating(practiceDifficulty.elo)
+          ..callSet = callsFor(who, objectives.level);
+        // ignore: discarded_futures
+        objectives.beginGame().then((_) {
+          _refreshOpeningsAndObjectives();
+          notifyListeners();
+        });
+      case SideEvent(:final playerWhite):
+        if (orientationWhite == playerWhite) return;
+        orientationWhite = playerWhite;
+        _refreshOpeningsAndObjectives();
+        notifyListeners();
+      case MovesEvent(:final moves, :final fen, :final uciMoves):
+        _applyExternalSans(moves, fen: fen, uciMoves: uciMoves);
+      case ClocksEvent(:final white, :final black):
+        if (white.isNotEmpty) {
+          whiteClock = white.replaceAll(RegExp(r'\s+'), '');
+        }
+        if (black.isNotEmpty) {
+          blackClock = black.replaceAll(RegExp(r'\s+'), '');
+        }
+        notifyListeners();
+      case GameOverEvent(:final result):
+        gameResult = result;
+        phase = SessionPhase.ended;
+        _observeCoach();
+        _saveRecord();
+        notifyListeners();
+      case AdapterErrorEvent(:final message, :final code):
+        errorMessage = message;
+        if (code == 'time_control_missing' ||
+            code == 'login_fields_missing' ||
+            code == 'not_logged_in') {
+          phase = SessionPhase.lobby;
+        }
+        notifyListeners();
+      case BridgeReadyEvent():
+        break;
+      case OpponentThinkingEvent(:final thinking):
+        opponentThinking = thinking;
+        notifyListeners();
+    }
+  }
+
+  void _applyExternalSans(
+    List<String> incoming, {
+    String? fen,
+    List<String> uciMoves = const [],
+  }) {
+    final cleanedIncoming = incoming
+        .map(_bareSan)
+        .where((s) => s.isNotEmpty && !RegExp(r'^\d+\.?$').hasMatch(s))
+        .toList();
+    final current = sanMoves.map(_bareSan).toList();
+    final siteFen = (fen != null && fen.isNotEmpty) ? fen : null;
+    if (listEquals(cleanedIncoming, current) &&
+        (siteFen == null || _samePosition(chess.fen, siteFen))) {
+      return;
+    }
+
+    // The site can repeat its list before it has taken the move the player
+    // just made; don't take that move back.
+    final last = _lastLocalMoveAt;
+    if (last != null &&
+        DateTime.now().difference(last) < const Duration(seconds: 3) &&
+        current.isNotEmpty &&
+        listEquals(cleanedIncoming, current.sublist(0, current.length - 1))) {
+      return;
+    }
+
+    // The mock adapter sends its exact position with a matching UCI history.
+    if (siteFen != null && uciMoves.isNotEmpty && chess.load(siteFen)) {
+      sanMoves = cleanedIncoming;
+      this.uciMoves = List<String>.from(uciMoves);
+      if (phase == SessionPhase.searching) phase = SessionPhase.playing;
+      opponentThinking = false;
+      _refreshOpeningsAndObjectives();
+      notifyListeners();
+      return;
+    }
+
+    chess.reset();
+    sanMoves = [];
+    this.uciMoves = [];
+    for (final san in cleanedIncoming) {
+      final played = _playBareSan(san);
+      if (played == null) {
+        debugPrint('Could not replay $san after ${sanMoves.join(' ')}');
+        break;
+      }
+      sanMoves = [...sanMoves, played];
+      final uci = _lastUciFromHistory();
+      if (uci != null) this.uciMoves = [...this.uciMoves, uci];
+    }
+    // The site's own position wins over our replay of its move list.
+    if (siteFen != null &&
+        !_samePosition(chess.fen, siteFen) &&
+        chess.load(siteFen)) {
+      debugPrint('Board out of sync with the site; loaded its position.');
+    }
+    opponentThinking = false;
+    if (phase == SessionPhase.searching) phase = SessionPhase.playing;
+    _refreshOpeningsAndObjectives();
+    notifyListeners();
+  }
+
+  /// Same pieces on the same squares with the same side to move.
+  static bool _samePosition(String a, String b) {
+    final pa = a.split(' '), pb = b.split(' ');
+    return pa.length > 1 && pb.length > 1 && pa[0] == pb[0] && pa[1] == pb[1];
+  }
+
+  static String _bareSan(String san) =>
+      san.replaceAll(RegExp(r'[+#!?]'), '').trim();
+
+  /// Plays [bare] (SAN without check marks) and returns the SAN as the chess
+  /// package writes it. The package only accepts a checking move with its
+  /// `+`/`#`, and sites differ on whether they send one.
+  String? _playBareSan(String bare) {
+    for (final legal in chess.moves()) {
+      final san = legal.toString();
+      if (_bareSan(san) == bare && chess.move(san)) return san;
+    }
+    return null;
+  }
+
+  String? _lastUciFromHistory() {
+    final history = chess.getHistory({'verbose': true});
+    if (history.isEmpty) return null;
+    final last = history.last;
+    if (last is Map) {
+      final from = last['from']?.toString();
+      final to = last['to']?.toString();
+      final promo = last['promotion']?.toString() ?? '';
+      if (from != null && to != null) return '$from$to$promo';
+    }
+    return null;
+  }
+
+  void enterLobbyLocally(String username) {
+    profile = PlayerProfile(username: username);
+    phase = SessionPhase.lobby;
+    errorMessage = null;
+    notifyListeners();
+  }
+
+  Future<void> authenticateInBackground(String user, String pass) async {
+    try {
+      final result = await adapter.signIn(user: user, pass: pass);
+      if (result.success) {
+        profile = PlayerProfile(username: result.username ?? user);
+        errorMessage = null;
+        notifyListeners();
+        try {
+          profile = await adapter.readProfile();
+        } catch (_) {}
+      } else {
+        errorMessage = result.message ?? 'Site login pending / failed';
+        notifyListeners();
+        try {
+          profile = PlayerProfile(username: user);
+          profile = await adapter.readProfile();
+        } catch (_) {}
+      }
+    } catch (e) {
+      errorMessage = 'Site login error: $e';
+    }
+    notifyListeners();
+  }
+
+  Future<void> signIn(String user, String pass) async {
+    phase = SessionPhase.signingIn;
+    errorMessage = null;
+    notifyListeners();
+    enterLobbyLocally(user);
+    await authenticateInBackground(user, pass);
+    if (phase != SessionPhase.lobby) {
+      phase = SessionPhase.lobby;
+      notifyListeners();
+    }
+  }
+
+  void selectTimeControl(TimeControlOption tc) {
+    selectedTimeControl = tc;
+    notifyListeners();
+  }
+
+  Future<void> play() async {
+    final tc = selectedTimeControl;
+    if (tc == null) return;
+    errorMessage = null;
+    phase = SessionPhase.searching;
+    notifyListeners();
+    try {
+      await adapter.seek(tc);
+      if (phase == SessionPhase.searching && errorMessage != null) {
+        phase = SessionPhase.lobby;
+        notifyListeners();
+      }
+    } catch (e) {
+      errorMessage = 'Seek failed: $e';
+      phase = SessionPhase.lobby;
+      notifyListeners();
+    }
+  }
+
+  Future<void> cancelSearch() async {
+    await adapter.cancelSeek();
+    phase = SessionPhase.lobby;
+    notifyListeners();
+  }
+
+  Set<String> _legalTargetsFor(String square) {
+    final moves = chess.moves({'square': square, 'verbose': true});
+    final targets = <String>{};
+    for (final m in moves) {
+      if (m is Map && m['to'] != null) {
+        targets.add(m['to'].toString());
+      }
+    }
+    return targets;
+  }
+
+  void onSquareTap(String square) {
+    if (phase != SessionPhase.playing) return;
+    if (!isPlayerToMove) return;
+
+    if (selectedSquare == null) {
+      final piece = chess.get(square);
+      if (piece == null) return;
+      selectedSquare = square;
+      legalTargets = _legalTargetsFor(square);
+      notifyListeners();
+      return;
+    }
+
+    if (selectedSquare == square) {
+      selectedSquare = null;
+      legalTargets = {};
+      notifyListeners();
+      return;
+    }
+
+    if (legalTargets.contains(square)) {
+      _tryPlayMove(selectedSquare!, square);
+      return;
+    }
+
+    final piece = chess.get(square);
+    if (piece != null) {
+      selectedSquare = square;
+      legalTargets = _legalTargetsFor(square);
+    } else {
+      selectedSquare = null;
+      legalTargets = {};
+    }
+    notifyListeners();
+  }
+
+  Future<void> onDragDrop(String from, String to) async {
+    if (phase != SessionPhase.playing || !isPlayerToMove) return;
+    await _tryPlayMove(from, to);
+  }
+
+  Future<void> _tryPlayMove(String from, String to, {String? promotion}) async {
+    final needsPromo = _isPromotion(from, to);
+    final promo = promotion ?? (needsPromo ? 'q' : null);
+    final move = <String, String>{
+      'from': from,
+      'to': to,
+      if (promo != null) 'promotion': promo, // ignore: use_null_aware_elements
+    };
+    final beforeFen = chess.fen;
+    final ok = chess.move(move);
+    selectedSquare = null;
+    legalTargets = {};
+    if (!ok) {
+      notifyListeners();
+      return;
+    }
+
+    final history = chess.getHistory();
+    final san = history.isNotEmpty ? history.last.toString() : '$from$to';
+    sanMoves = [...sanMoves, san];
+    _lastLocalMoveAt = DateTime.now();
+    final uci = '$from$to${promo ?? ''}';
+    uciMoves = [...uciMoves, uci];
+    _refreshOpeningsAndObjectives();
+    notifyListeners();
+
+    try {
+      await adapter.playMove(uci);
+    } catch (e) {
+      chess.load(beforeFen);
+      if (sanMoves.isNotEmpty) {
+        sanMoves = sanMoves.sublist(0, sanMoves.length - 1);
+      }
+      if (uciMoves.isNotEmpty) {
+        uciMoves = uciMoves.sublist(0, uciMoves.length - 1);
+      }
+      errorMessage = 'Move sync failed: $e';
+      _refreshOpeningsAndObjectives();
+      notifyListeners();
+    }
+  }
+
+  bool _isPromotion(String from, String to) {
+    final piece = chess.get(from);
+    if (piece == null || piece.type != ch.Chess.PAWN) return false;
+    final rank = to[1];
+    return rank == '8' || rank == '1';
+  }
+
+  Future<void> playOpeningCard(OpeningCard card) async {
+    if (!isPlayerToMove) return;
+    if (card.uci.length < 4) return;
+    if (card.trap?.severity == TrapSeverity.avoid) {
+      // Still allow study play, but surface trap quest.
+      objectives.activeTrap = card.trap;
+      if (objectives.questsEnabled &&
+          objectives.activeQuest == null &&
+          objectives.quests[QuestId.trapAwareness] == null) {
+        objectives.questReasons = {
+          ...objectives.questReasons,
+          QuestId.trapAwareness:
+              '${card.moveSan} is a known trap line. Know the refutation first.',
+        };
+        objectives.unlock(QuestId.trapAwareness);
+      }
+    }
+    final from = card.uci.substring(0, 2);
+    final to = card.uci.substring(2, 4);
+    final promo = card.uci.length > 4 ? card.uci[4] : null;
+    await _tryPlayMove(from, to, promotion: promo);
+  }
+
+  void toggleHighlight(String square) {
+    if (highlights.contains(square)) {
+      highlights = {...highlights}..remove(square);
+    } else {
+      highlights = {...highlights, square};
+    }
+    notifyListeners();
+  }
+
+  void beginArrow(String square) {
+    arrowStart = square;
+  }
+
+  void endArrow(String square) {
+    final start = arrowStart;
+    arrowStart = null;
+    if (start == null || start == square) return;
+    arrows = [...arrows, BoardArrow(from: start, to: square)];
+    notifyListeners();
+  }
+
+  void clearAnnotations() {
+    highlights = {};
+    arrows = [];
+    notifyListeners();
+  }
+
+  void setKeywordEffect(KeywordBoardEffect effect, {String owner = 'keyword'}) {
+    _keywordEffectStack.removeWhere((e) => e.owner == owner);
+    _keywordEffectStack.add((owner: owner, effect: effect));
+    keywordEffect = effect;
+    keywordEffectOwner = owner;
+    notifyListeners();
+  }
+
+  void clearKeywordEffect({String? owner}) {
+    if (owner != null) {
+      final before = _keywordEffectStack.length;
+      _keywordEffectStack.removeWhere((e) => e.owner == owner);
+      if (_keywordEffectStack.length == before && keywordEffectOwner != owner) {
+        return;
+      }
+    } else {
+      _keywordEffectStack.clear();
+    }
+    if (_keywordEffectStack.isEmpty) {
+      keywordEffect = null;
+      keywordEffectOwner = null;
+    } else {
+      final top = _keywordEffectStack.last;
+      keywordEffect = top.effect;
+      keywordEffectOwner = top.owner;
+    }
+    notifyListeners();
+  }
+
+  void _refreshOpeningsAndObjectives() {
+    KeywordRegistry.perspective = orientationWhite
+        ? ch.Color.WHITE
+        : ch.Color.BLACK;
+    _updateInsights();
+    openingCards = openings.nextMoves(
+      uciMoves,
+      starred: BookStars.instance.paths,
+    );
+    objectives.refresh(
+      chess: chess,
+      phase: gamePhase,
+      playerIsWhite: orientationWhite,
+      uciMoves: uciMoves,
+      openings: openings,
+    );
+    _observeCoach();
+  }
+
+  void _observeCoach() {
+    if (coach.coach == null && !opponentVoice.active) return;
+    final me = orientationWhite ? ch.Color.WHITE : ch.Color.BLACK;
+    var queen = false;
+    var castled = false;
+    for (final f in 'abcdefgh'.split('')) {
+      for (var r = 1; r <= 8; r++) {
+        final p = chess.get('$f$r');
+        if (p == null || p.color != me) continue;
+        if (p.type == ch.Chess.QUEEN) queen = true;
+        if (p.type == ch.Chess.KING) {
+          final home = orientationWhite ? 1 : 8;
+          castled = r == home && 'abcgh'.contains(f);
+        }
+      }
+    }
+    final snapshot = CoachSnapshot(
+      plies: uciMoves.length,
+      playerWhite: orientationWhite,
+      insights: insights,
+      grade: playerGrade,
+      objectivesJustDone: objectives.completedNow.length,
+      minorsDeveloped:
+          objectives.heuristics?.minorsDevelopedFor(orientationWhite) ?? 0,
+      hasQueen: queen,
+      castled: castled,
+      playerGaveCheck: chess.in_check && chess.turn != me,
+      result: gameResult,
+    );
+    coach.observe(snapshot);
+    opponentVoice.observe(snapshot);
+  }
+
+  String get fen => chess.fen;
+
+  /// What the coach gets to say at [cue]: checked talking points, best
+  /// first. Engine lines feed the points but never reach the coach as moves.
+  Future<CoachBrief> coachBrief(CoachCue cue) async {
+    final white = orientationWhite;
+    final fen = chess.fen;
+    final phase = gamePhase;
+    final h = objectives.heuristics ?? analyzePosition(ch.Chess()..load(fen));
+    final grade = playerGrade;
+    final opening = (objectives.currentLine ?? objectives.lastBookLine)?.name;
+    final over = gameResult != null;
+    final playerToMove = (chess.turn == ch.Color.WHITE) == white;
+    final inCheck = chess.in_check;
+
+    if (over) {
+      return CoachBrief(
+        playerWhite: white,
+        phase: phase,
+        opening: opening,
+        points: [_review()],
+      );
+    }
+
+    var engine = const EngineView();
+    final a = analyst;
+    if (a != null) {
+      final best = await a.analyse(fen);
+      final pass = playerToMove && !inCheck ? passTurn(fen) : null;
+      final threat = pass == null
+          ? const <EngineLine>[]
+          : await a.analyse(
+              pass,
+              lines: 1,
+              time: const Duration(milliseconds: 200),
+            );
+      engine = EngineView(best: best, threat: threat);
+    }
+
+    final points = <CoachPoint>[];
+    final lastMine = _lastInsight(mine: true);
+    switch (cue) {
+      case CoachCue.blunder || CoachCue.mistake:
+        final slip = slipPoint(
+          fen: fen,
+          playerWhite: white,
+          insight: lastMine,
+          engine: playerToMove ? const EngineView() : engine,
+        );
+        if (slip != null) points.add(slip);
+      case CoachCue.tactic:
+        final hit = lastMine?.tactics.firstOrNull;
+        if (hit != null) {
+          points.add(
+            CoachPoint(
+              'tactic',
+              'The player\'s piece on ${hit.from} just made a '
+                  '${hit.kind.label.toLowerCase()} against '
+                  '${hit.targets.join(' and ')}.',
+              90,
+              squares: {hit.from, ...hit.targets},
+            ),
+          );
+        }
+      case CoachCue.theirBlunder:
+        final loose = BoardScan(fen).loose(!white);
+        if (loose.isNotEmpty && playerToMove) {
+          points.add(
+            const CoachPoint(
+              'chance',
+              'Their last move left something of theirs short of '
+                  'defenders. Count attackers and defenders.',
+              90,
+            ),
+          );
+        }
+      default:
+        break;
+    }
+    points.addAll(
+      coachPoints(
+        fen: fen,
+        playerWhite: white,
+        phase: phase,
+        h: h,
+        engine: playerToMove ? engine : const EngineView(),
+      ),
+    );
+
+    final best = engine.best.firstOrNull;
+    return CoachBrief(
+      playerWhite: white,
+      phase: phase,
+      opening: opening,
+      eval: best != null
+          ? evalWords(best.score, playerToMove: playerToMove)
+          : grade?.label.toLowerCase(),
+      points: points,
+    );
+  }
+
+  void _saveRecord() {
+    final result = gameResult;
+    if (result == null || uciMoves.isEmpty || record != null) return;
+    final white = orientationWhite;
+    final platform = adapter.platform;
+    final me = profile?.username ?? 'You';
+    final opp = opponentVoice.opponent;
+    final them = platform.isPractice
+        ? (opp?.title ?? 'Stockfish ${practiceDifficulty.label}')
+        : 'Opponent';
+    final pgnResult = switch (classifyResult(result, playerWhite: white)) {
+      FeedbackIntent.gameDraw => '1/2-1/2',
+      FeedbackIntent.gameWin => white ? '1-0' : '0-1',
+      FeedbackIntent.gameLose => white ? '0-1' : '1-0',
+      _ => '*',
+    };
+    final san = sanFromUci(uciMoves);
+    if (san == null) return;
+    if (platform.isPractice &&
+        opp != null &&
+        classifyResult(result, playerWhite: white) == FeedbackIntent.gameWin) {
+      unlockedTier = PracticeProgress.instance.recordWin(opp);
+    }
+    record = GameRecord(
+      id: 'game-${DateTime.now().millisecondsSinceEpoch}',
+      playedAt: DateTime.now(),
+      white: white ? me : them,
+      black: white ? them : me,
+      result: pgnResult,
+      resultText: result,
+      playerWhite: white,
+      uci: List.of(uciMoves),
+      san: san,
+      opening: objectives.lastBookLine?.name,
+      event: platform.isPractice
+          ? (opp == null
+                ? 'Practice · ${practiceDifficulty.subtitle}'
+                : 'Practice · ${opp.tier.label} tier')
+          : platform.displayName,
+      coach: coach.coach?.title,
+      opponent: opp?.name,
+      dialogue: _dialogue(),
+      grades: [for (var i = 0; i < uciMoves.length; i++) insights[i]?.grade],
+      review: _recordReview(),
+    );
+    unawaited(history.save(record!));
+  }
+
+  /// The coach's final line plus the takeaway, as it reads on the results.
+  String? _recordReview() {
+    final line = coach.current;
+    final ending =
+        line != null &&
+        (line.cue == CoachCue.win ||
+            line.cue == CoachCue.loss ||
+            line.cue == CoachCue.draw);
+    final parts = [
+      if (ending && !coach.thinking) line.text,
+      if (coach.review?.text case final t? when t.isNotEmpty) t,
+    ];
+    return parts.isEmpty ? null : parts.join('\n');
+  }
+
+  /// Everything the coach said, for playback. Empty without a coach.
+  List<SpokenLine> _dialogue() {
+    final lines = [
+      if (coach.coach != null)
+        for (final l in coach.history) SpokenLine(l.ply, l.text),
+      if (opponentVoice.active)
+        for (final l in opponentVoice.history)
+          SpokenLine(l.ply, l.text, speaker: Speaker.opponent),
+    ];
+    // Stable by ply: at the same ply the opponent speaks first.
+    final order = lines.indexed.toList()
+      ..sort((a, b) {
+        final byPly = a.$2.ply.compareTo(b.$2.ply);
+        if (byPly != 0) return byPly;
+        if (a.$2.speaker != b.$2.speaker) {
+          return a.$2.speaker == Speaker.opponent ? -1 : 1;
+        }
+        return a.$1.compareTo(b.$1);
+      });
+    return [for (final (_, l) in order) l];
+  }
+
+  void _onCoachForRecord() {
+    final saved = record;
+    if (saved == null) return;
+    final review = _recordReview() ?? saved.review;
+    final dialogue = _dialogue();
+    if (review == saved.review && listEquals(dialogue, saved.dialogue)) return;
+    record = saved.copyWith(review: review, dialogue: dialogue);
+    unawaited(history.save(record!));
+  }
+
+  MoveInsight? _lastInsight({required bool mine}) {
+    for (var i = uciMoves.length - 1; i >= 0; i--) {
+      final ins = insights[i];
+      if (ins != null && ins.byWhite == (orientationWhite == mine)) return ins;
+    }
+    return null;
+  }
+
+  CoachPoint _review() {
+    final white = orientationWhite;
+    final made = [
+      for (final q in objectives.quests.values)
+        if (q.answer != null) q.id,
+    ];
+    final holding = made
+        .where(
+          (id) => objectives.callChecks[id]?.health != CallHealth.challenged,
+        )
+        .length;
+    return gameReview(
+      mine: [
+        for (final e in insights.entries)
+          if (e.value.byWhite == white) (e.key, e.value),
+      ]..sort((a, b) => a.$1.compareTo(b.$1)),
+      callsMade: made.length,
+      callsHolding: holding,
+      objectivesDone: objectives.objectives.where((o) => o.done).length,
+    );
+  }
+
+  /// Analyses the newest one or two plies (a fresh move plus the reply that
+  /// may have arrived with it). Older plies keep their earlier verdicts.
+  void _updateEval() {
+    final fen = chess.fen;
+    if (fen == _evalFen) return;
+    _evalFen = fen;
+    previousEval = uciMoves.isEmpty ? null : positionEval;
+    positionEval = evaluateFen(fen);
+  }
+
+  void _updateInsights() {
+    _updateEval();
+    insights.removeWhere(
+      (i, v) => i >= uciMoves.length || v.uci != uciMoves[i],
+    );
+    if (uciMoves.isEmpty) return;
+    final start = uciMoves.length > 2 ? uciMoves.length - 2 : 0;
+    var missing = false;
+    for (var i = start; i < uciMoves.length; i++) {
+      if (!insights.containsKey(i)) missing = true;
+    }
+    if (!missing) return;
+
+    final replay = ch.Chess();
+    for (var i = 0; i < uciMoves.length; i++) {
+      final uci = uciMoves[i];
+      if (uci.length < 4) return;
+      if (i >= start && !insights.containsKey(i)) {
+        final book = openings
+            .nextMoves(uciMoves.sublist(0, i))
+            .any((c) => c.uci == uci);
+        insights[i] = analyzeMove(
+          replay.fen,
+          uci,
+          inBook: book,
+          previousUci: i > 0 ? uciMoves[i - 1] : null,
+        );
+      }
+      final ok = replay.move({
+        'from': uci.substring(0, 2),
+        'to': uci.substring(2, 4),
+        if (uci.length > 4) 'promotion': uci[4],
+      });
+      if (!ok) return;
+    }
+  }
+
+  @override
+  void dispose() {
+    objectives.removeListener(notifyListeners);
+    coach.removeListener(notifyListeners);
+    coach.removeListener(_onCoachForRecord);
+    opponentVoice.removeListener(notifyListeners);
+    opponentVoice.removeListener(_onCoachForRecord);
+    opponentVoice.dispose();
+    coach.dispose();
+    unawaited(analyst?.dispose());
+    BookStars.instance.removeListener(_onStars);
+    objectives.dispose();
+    _sub?.cancel();
+    super.dispose();
+  }
+}

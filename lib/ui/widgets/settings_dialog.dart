@@ -1,0 +1,282 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:chessx/coach/agnes_key_store.dart';
+import 'package:chessx/game/app_controller.dart';
+
+import 'package:chessx/objectives/objectives_controller.dart';
+import 'package:chessx/objectives/objectives_store.dart';
+import 'package:chessx/ui/arcade/px_button.dart';
+import 'package:chessx/ui/arcade/px_controls.dart';
+import 'package:chessx/ui/arcade/px_dialog.dart';
+import 'package:chessx/ui/arcade/px_icons.dart';
+import 'package:chessx/ui/arcade/px_panel.dart';
+import 'package:chessx/ui/feedback/feedback_system.dart';
+import 'package:chessx/ui/settings/app_settings.dart';
+import 'package:chessx/ui/theme/app_colors.dart';
+import 'package:chessx/ui/theme/app_type.dart';
+import 'package:chessx/ui/widgets/agnes_key_dialog.dart';
+
+/// Settings over whatever is on screen. Games are live (even practice), so
+/// nothing pauses while this is open.
+Future<void> showSettings(
+  BuildContext context, {
+  required ObjectivesStore store,
+  ObjectivesController? objectives,
+  bool inGame = false,
+}) {
+  return showPxDialog<void>(
+    context: context,
+    builder: (context) => PxDialogFrame(
+      title: 'Settings',
+      maxWidth: 520,
+      actions: [
+        PxButton(
+          title: 'Done',
+          primary: true,
+          dense: true,
+          expand: false,
+          autofocus: true,
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
+      child: _SettingsBody(
+        store: store,
+        objectives: objectives,
+        inGame: inGame,
+      ),
+    ),
+  );
+}
+
+/// Gear key that opens [showSettings] outside a game.
+class SettingsButton extends ConsumerWidget {
+  const SettingsButton({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return PxIconButton(
+      icon: PxIcons.gear,
+      tooltip: 'Settings',
+      onPressed: () =>
+          showSettings(context, store: ref.read(objectivesStoreProvider)),
+    );
+  }
+}
+
+class _SettingsBody extends StatefulWidget {
+  const _SettingsBody({
+    required this.store,
+    required this.objectives,
+    required this.inGame,
+  });
+
+  final ObjectivesStore store;
+  final ObjectivesController? objectives;
+  final bool inGame;
+
+  @override
+  State<_SettingsBody> createState() => _SettingsBodyState();
+}
+
+class _SettingsBodyState extends State<_SettingsBody> {
+  bool get _decisions =>
+      widget.objectives?.questsEnabled ?? widget.store.questsEnabled;
+
+  void _setDecisions(bool v) {
+    final live = widget.objectives;
+    if (live != null) {
+      live.questsEnabled = v;
+    } else {
+      widget.store.questsEnabled = v;
+      widget.store.save();
+    }
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppSettings.instance;
+    final sound = FeedbackSystem.instance.settings;
+    return ListenableBuilder(
+      listenable: Listenable.merge([app, sound]),
+      builder: (context, _) => SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.inGame) ...[
+              Text(
+                'Live game — the clock keeps running while you are here.',
+                style: AppType.bodySecondary(
+                  size: AppType.minBody,
+                  color: AppColors.accentHot,
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            const PxHeader('Sound', accent: AppColors.accentGreen),
+            PxToggle(
+              label: 'Sound effects',
+              caption: 'M toggles anywhere',
+              value: sound.sfxEnabled,
+              onChanged: (v) => sound.update(sfxEnabled: v),
+            ),
+            PxSlider(
+              label: 'Master',
+              value: sound.masterVolume,
+              enabled: sound.sfxEnabled,
+              onChanged: (v) => sound.update(masterVolume: v),
+            ),
+            PxSlider(
+              label: 'Game',
+              value: sound.gameVolume,
+              enabled: sound.sfxEnabled,
+              onChanged: (v) => sound.update(gameVolume: v),
+            ),
+            PxSlider(
+              label: 'Menus',
+              value: sound.actionVolume,
+              enabled: sound.sfxEnabled,
+              onChanged: (v) => sound.update(actionVolume: v),
+            ),
+            PxToggle(
+              label: 'Music',
+              caption: 'N toggles anywhere',
+              value: sound.musicEnabled,
+              onChanged: (v) => sound.update(musicEnabled: v),
+            ),
+            PxSlider(
+              label: 'Music volume',
+              value: sound.musicVolume,
+              enabled: sound.musicEnabled,
+              onChanged: (v) => sound.update(musicVolume: v),
+            ),
+            const SizedBox(height: 16),
+            const PxHeader('Board', accent: AppColors.accentBlue),
+            PxToggle(
+              label: 'Coordinates',
+              value: app.showCoordinates,
+              onChanged: (v) => app.update(showCoordinates: v),
+            ),
+            PxToggle(
+              label: 'Legal move hints',
+              caption: 'Dots on squares the selected piece can reach',
+              value: app.showLegalMoves,
+              onChanged: (v) => app.update(showLegalMoves: v),
+            ),
+            PxToggle(
+              label: 'Slide pieces',
+              value: app.animatePieces,
+              onChanged: (v) => app.update(animatePieces: v),
+            ),
+            PxToggle(
+              label: 'Board effects',
+              caption: 'Capture bursts, check flash, promotion sparkle',
+              value: app.boardEffects,
+              onChanged: (v) => app.update(boardEffects: v),
+            ),
+            PxToggle(
+              label: 'Move grades & tactics',
+              caption: '!! ! !? ?! ? ?? coins, FORK / PIN / SKEWER call-outs',
+              value: app.moveGrades,
+              onChanged: (v) => app.update(moveGrades: v),
+            ),
+            PxToggle(
+              label: 'Position grade',
+              caption: 'A+ to F letter next to the material bar',
+              value: app.positionGrade,
+              onChanged: (v) => app.update(positionGrade: v),
+            ),
+            const SizedBox(height: 16),
+            const PxHeader('Game', accent: AppColors.accent),
+            PxToggle(
+              label: 'Calls',
+              caption: 'Strategy decisions the board checks as you play',
+              value: _decisions,
+              onChanged: _setDecisions,
+            ),
+            PxToggle(
+              label: 'Open calls when they come up',
+              caption: 'Off: they only glow on the shelf',
+              value: app.autoOpenDecisions,
+              enabled: _decisions,
+              onChanged: (v) => app.update(autoOpenDecisions: v),
+            ),
+            PxToggle(
+              label: 'Confirm draw & resign',
+              caption: 'Press twice to send',
+              value: app.confirmActions,
+              onChanged: (v) => app.update(confirmActions: v),
+            ),
+            const SizedBox(height: 16),
+            const PxHeader('Coach dialogue', accent: AppColors.accentGreen),
+            const SizedBox(height: 6),
+            ListenableBuilder(
+              listenable: AgnesKeyStore.instance,
+              builder: (context, _) {
+                final keys = AgnesKeyStore.instance;
+                return Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        keys.hasKey
+                            ? 'Agnes AI key ${keys.masked}. Coach dialogue '
+                                  'is written about your position.'
+                            : 'No key. Coaches use their own lines and '
+                                  'read the board themselves.',
+                        style: AppType.bodySecondary(size: AppType.minBody),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    PxButton(
+                      key: const ValueKey('settings-agnes'),
+                      title: keys.hasKey ? 'Change' : 'Add key',
+                      dense: true,
+                      expand: false,
+                      onPressed: () => showAgnesKeyDialog(context),
+                    ),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 16),
+            const PxHeader('Controls', accent: AppColors.accentHot),
+            const SizedBox(height: 6),
+            for (final (keys, what) in const [
+              ('Click / drag', 'Move a piece'),
+              ('Right-click', 'Mark a square'),
+              ('Right-drag', 'Draw an arrow'),
+              ('1 - 9', 'Play a book move'),
+              ('Esc', 'Deselect, then clear marks'),
+              ('M', 'Sound on / off'),
+              ('N', 'Music on / off'),
+            ])
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 120,
+                      child: Text(
+                        keys,
+                        style: AppType.bodyPrimary(
+                          size: AppType.minBody,
+                          color: AppColors.accent,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Text(
+                        what,
+                        style: AppType.bodySecondary(size: AppType.minBody),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

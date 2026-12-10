@@ -1,0 +1,86 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'package:chessx/tactics/move_insight.dart';
+import 'package:chessx/ui/theme/app_colors.dart';
+import 'package:chessx/ui/theme/app_type.dart';
+import 'package:chessx/ui/widgets/move_marks.dart';
+
+/// Compact numbered move list that keeps the latest move in view.
+class MoveTicker extends StatefulWidget {
+  const MoveTicker({super.key, required this.moves, this.insights = const {}});
+
+  final List<String> moves;
+
+  /// Grades by ply index; shown as !!, ?, … after the move.
+  final Map<int, MoveInsight> insights;
+
+  @override
+  State<MoveTicker> createState() => _MoveTickerState();
+}
+
+class _MoveTickerState extends State<MoveTicker> {
+  final _scroll = ScrollController();
+
+  @override
+  void didUpdateWidget(covariant MoveTicker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.moves.length != widget.moves.length) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scroll.hasClients) {
+          _scroll.jumpTo(_scroll.position.maxScrollExtent);
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final moves = widget.moves;
+    if (moves.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.all(12),
+        child: Text('WAITING FOR MOVES', style: AppType.label()),
+      );
+    }
+    final num = AppType.bodySecondary(color: AppColors.border, height: 1.3);
+    final san = AppType.bodyPrimary(height: 1.3);
+    final last = san.copyWith(
+      color: PixelPalette.ink,
+      backgroundColor: AppColors.accent,
+    );
+    final spans = <InlineSpan>[];
+    for (var i = 0; i < moves.length; i++) {
+      if (i.isEven) spans.add(TextSpan(text: '${i ~/ 2 + 1}.', style: num));
+      final grade = widget.insights[i]?.grade;
+      final glyph = grade == null || grade == MoveGrade.book
+          ? null
+          : grade.glyph;
+      spans.add(
+        TextSpan(
+          text: ' ${moves[i]}${glyph == null ? ' ' : ''}',
+          style: i == moves.length - 1 ? last : san,
+        ),
+      );
+      if (glyph != null) {
+        spans.add(
+          TextSpan(
+            text: '$glyph ',
+            style: san.copyWith(color: gradeColor(grade!)),
+          ),
+        );
+      }
+      if (i.isOdd) spans.add(TextSpan(text: '  ', style: san));
+    }
+    return SingleChildScrollView(
+      controller: _scroll,
+      padding: const EdgeInsets.all(12),
+      child: Text.rich(TextSpan(children: spans)),
+    );
+  }
+}

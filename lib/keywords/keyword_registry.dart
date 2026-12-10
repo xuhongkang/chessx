@@ -1,0 +1,411 @@
+import 'package:chess/chess.dart' as ch;
+
+import 'package:chessx/board/board_arrow.dart';
+import 'package:chessx/board/board_lines.dart';
+import 'package:chessx/keywords/keyword_definition.dart';
+import 'package:chessx/objectives/position_heuristics.dart';
+
+/// Canonical keyword catalog (Hearthstone-style inline terms).
+///
+/// ## Problem
+/// Chess jargon is dense. Handholding tutorials break flow; plain text
+/// teaches nothing in context.
+///
+/// ## Solution
+/// Any UI string can embed registry terms. Hover → gloss card + optional
+/// board effect. Leave → clear. Definitions live here so quests, phase
+/// blurbs, and objectives share one vocabulary.
+///
+/// See `lib/keywords/README.md`.
+abstract final class KeywordRegistry {
+  /// Whose plans the arrows show. Null: the side to move.
+  static ch.Color? perspective;
+
+  static final List<KeywordDefinition> all = [
+    KeywordDefinition(
+      id: 'attack',
+      gloss: 'Push toward the enemy king or a weak sector.',
+      aliases: ['offensive', 'aggression'],
+      board: (c) => _highlightPieces(c, {
+        ch.Chess.QUEEN,
+        ch.Chess.ROOK,
+      }, arrows: aimedAtKing(c, _me(c), color: ArrowTone.plan)),
+    ),
+    KeywordDefinition(
+      id: 'defend',
+      gloss: 'Cover weaknesses and blunt the opponent’s threats.',
+      aliases: ['defensive', 'defense'],
+      board: (c) => _highlightPieces(c, {
+        ch.Chess.KING,
+      }, arrows: aimedAtKing(c, _them(c))),
+    ),
+    KeywordDefinition(
+      id: 'strategic',
+      gloss: 'Improve pieces and structure for a lasting edge.',
+      aliases: ['strategy', 'positional'],
+    ),
+    KeywordDefinition(
+      id: 'open',
+      gloss: 'Few locked pawns — bishops and rooks thrive.',
+      aliases: ['open-game'],
+      board: (c) => _highlightOpenFiles(c),
+    ),
+    KeywordDefinition(
+      id: 'closed',
+      gloss: 'Locked center — knights often outshine bishops.',
+      board: (c) => _highlightPieces(c, {ch.Chess.KNIGHT}),
+    ),
+    KeywordDefinition(
+      id: 'semi-open',
+      gloss: 'One side has an open file — half-open structures.',
+      aliases: ['semiopen'],
+      board: (c) => _highlightOpenFiles(c),
+    ),
+    KeywordDefinition(
+      id: 'bishop',
+      gloss: 'Long-range piece; “good” if not hemmed by your pawns.',
+      aliases: ['bishops'],
+      board: (c) => _highlightPieces(c, {ch.Chess.BISHOP}),
+    ),
+    KeywordDefinition(
+      id: 'knight',
+      gloss: 'Short-range jumper; loves outposts in closed games.',
+      aliases: ['knights'],
+      board: (c) => _highlightPieces(c, {ch.Chess.KNIGHT}),
+    ),
+    KeywordDefinition(
+      id: 'rook',
+      gloss: 'Heavy piece — wants open files and a clear back rank.',
+      aliases: ['rooks'],
+      board: (c) => _highlightPieces(c, {ch.Chess.ROOK}),
+    ),
+    KeywordDefinition(
+      id: 'queen',
+      gloss: 'Most mobile heavy piece — combine with open lines.',
+      aliases: ['queens'],
+      board: (c) => _highlightPieces(c, {ch.Chess.QUEEN}),
+    ),
+    KeywordDefinition(
+      id: 'heavy',
+      gloss: 'Queens and rooks — the long-range artillery.',
+      aliases: ['heavies'],
+      board: (c) => _highlightPieces(c, {ch.Chess.QUEEN, ch.Chess.ROOK}),
+    ),
+    KeywordDefinition(
+      id: 'minor',
+      gloss: 'Knights and bishops — the short-range supporting cast.',
+      aliases: ['minors'],
+      board: (c) => _highlightPieces(c, {ch.Chess.KNIGHT, ch.Chess.BISHOP}),
+    ),
+    KeywordDefinition(
+      id: 'piece',
+      gloss: 'Any unit other than a bare king idea — pawns count too.',
+      aliases: ['pieces'],
+      board: (c) => _highlightPieces(c, {
+        ch.Chess.PAWN,
+        ch.Chess.KNIGHT,
+        ch.Chess.BISHOP,
+        ch.Chess.ROOK,
+        ch.Chess.QUEEN,
+      }),
+    ),
+    KeywordDefinition(
+      id: 'pawn',
+      gloss: 'Structure shapes every plan — breaks, chains, storms.',
+      aliases: ['pawns'],
+      board: (c) => _highlightPieces(c, {ch.Chess.PAWN}),
+    ),
+    KeywordDefinition(
+      id: 'king',
+      gloss: 'Keep safe until the endgame, then activate.',
+      aliases: ['kings'],
+      board: (c) => _highlightPieces(c, {ch.Chess.KING}),
+    ),
+    KeywordDefinition(
+      id: 'castle',
+      gloss: 'Tuck the king and connect a rook in one move.',
+      aliases: ['castling', 'castled'],
+    ),
+    KeywordDefinition(
+      id: 'safety',
+      gloss: 'How exposed your king is to checks and mating nets.',
+      aliases: ['king-safety'],
+      board: (c) => _highlightPieces(c, {
+        ch.Chess.KING,
+      }, arrows: aimedAtKing(c, _them(c))),
+    ),
+    KeywordDefinition(
+      id: 'center',
+      gloss: 'The d4/d5/e4/e5 complex — usually worth contesting.',
+      aliases: ['central'],
+      board: (c) => KeywordBoardEffect(
+        mode: KeywordBoardMode.highlight,
+        highlightSquares: const {'d4', 'd5', 'e4', 'e5'},
+        arrows: routesTo(
+          c,
+          const ['d4', 'd5', 'e4', 'e5'],
+          _me(c),
+          types: {ch.Chess.KNIGHT, ch.Chess.BISHOP, ch.Chess.PAWN},
+          color: ArrowTone.plan,
+        ),
+      ),
+    ),
+    KeywordDefinition(
+      id: 'outpost',
+      gloss: 'A square enemy pawns can’t kick, guarded by yours.',
+      aliases: ['outposts'],
+      board: (c) {
+        final h = analyzePosition(c);
+        final me = _me(c);
+        final mine = h.outpostsFor(me == ch.Color.WHITE);
+        return KeywordBoardEffect(
+          mode: KeywordBoardMode.highlight,
+          highlightSquares: {...h.whiteOutposts, ...h.blackOutposts},
+          arrows: routesTo(c, mine, me, types: {ch.Chess.KNIGHT}),
+        );
+      },
+    ),
+    KeywordDefinition(
+      id: 'file',
+      gloss: 'A vertical (a–h). Open files are rook highways.',
+      aliases: ['files'],
+      board: (c) => _highlightOpenFiles(c),
+    ),
+    KeywordDefinition(
+      id: 'rank',
+      gloss: 'A horizontal (1–8). The 7th rank is often decisive.',
+      aliases: ['ranks'],
+      board: (_) => const KeywordBoardEffect(
+        mode: KeywordBoardMode.highlight,
+        highlightSquares: {'a7', 'b7', 'c7', 'd7', 'e7', 'f7', 'g7', 'h7'},
+      ),
+    ),
+    KeywordDefinition(
+      id: 'develop',
+      gloss: 'Get pieces off the back rank into useful squares.',
+      aliases: ['development', 'developing'],
+      // Distinct from "minor": lights up the N/B/R still at home.
+      board: (c) => KeywordBoardEffect(
+        mode: KeywordBoardMode.highlight,
+        highlightSquares: _undevelopedHomePieces(c),
+      ),
+    ),
+    KeywordDefinition(
+      id: 'trade',
+      gloss: 'Exchange pieces — often good when clearly ahead.',
+      aliases: ['trades', 'trading', 'exchange', 'exchanges'],
+    ),
+    KeywordDefinition(
+      id: 'liquidate',
+      gloss:
+          'When ahead, trade pieces (not pawns) into a simple ending your '
+          'extra material wins.',
+      aliases: ['liquidating', 'liquidation', 'simplify', 'simplifying'],
+    ),
+    KeywordDefinition(
+      id: 'material',
+      gloss: 'Raw piece value (pawn=1 … queen=9).',
+      aliases: ['points'],
+    ),
+    KeywordDefinition(
+      id: 'gambit',
+      gloss: 'Offer material for time, attack, or structure.',
+      aliases: ['gambits'],
+    ),
+    KeywordDefinition(
+      id: 'trap',
+      gloss: 'A known line that punishes the unwary.',
+      aliases: ['traps', 'trappy'],
+    ),
+    KeywordDefinition(
+      id: 'storm',
+      gloss: 'Advance pawns toward a castled king.',
+      aliases: ['pawn-storm'],
+      board: (c) => _highlightPieces(c, {ch.Chess.PAWN}),
+    ),
+    KeywordDefinition(
+      id: 'maneuver',
+      gloss: 'Reposition pieces toward the wing you chose to fight on.',
+      aliases: ['maneuvering'],
+    ),
+    KeywordDefinition(
+      id: 'advantage',
+      gloss: 'A lasting edge in material or position.',
+      aliases: ['ahead'],
+    ),
+    KeywordDefinition(
+      id: 'weak',
+      gloss: 'A soft spot: weak pawn, hole, or loose piece.',
+      aliases: ['weakness', 'weaknesses'],
+      board: (c) {
+        final h = analyzePosition(c);
+        return KeywordBoardEffect(
+          mode: KeywordBoardMode.highlight,
+          highlightSquares: h.weakPawnSquares.toSet(),
+          arrows: [
+            ...attackArrows(c, h.weakPawnSquares, ch.Color.WHITE, limit: 2),
+            ...attackArrows(c, h.weakPawnSquares, ch.Color.BLACK, limit: 2),
+          ],
+        );
+      },
+    ),
+    KeywordDefinition(
+      id: 'opening',
+      gloss: 'Develop, fight for the center, get the king safe.',
+    ),
+    KeywordDefinition(
+      id: 'middlegame',
+      gloss: 'Plans, tactics, and imbalances after development.',
+    ),
+    KeywordDefinition(
+      id: 'endgame',
+      gloss: 'Few pieces left — king activity and passers matter.',
+      board: (c) => _highlightPieces(c, {ch.Chess.KING, ch.Chess.PAWN}),
+    ),
+    KeywordDefinition(
+      id: 'tempo',
+      gloss: 'A turn of time — forcing moves can gain tempi.',
+    ),
+    KeywordDefinition(
+      id: 'initiative',
+      gloss: 'The side making threats that the other must answer.',
+    ),
+    KeywordDefinition(
+      id: 'space',
+      gloss: 'How much room your pieces have to maneuver.',
+    ),
+    KeywordDefinition(
+      id: 'structure',
+      gloss: 'The pawn skeleton that dictates good plans.',
+      aliases: ['pawn-structure'],
+      board: (c) => _highlightPieces(c, {ch.Chess.PAWN}),
+    ),
+    KeywordDefinition(
+      id: 'connected',
+      gloss: 'Rooks that protect each other on a clear rank/file.',
+      aliases: ['connect', 'connecting'],
+      board: (c) => _highlightPieces(c, {ch.Chess.ROOK}),
+    ),
+    KeywordDefinition(
+      id: 'passed',
+      gloss: 'A pawn with no enemy pawns blocking or flanking its path.',
+      aliases: ['passer', 'passers'],
+      board: (c) {
+        final h = analyzePosition(c);
+        final passers = {...h.whitePassedPawns, ...h.blackPassedPawns};
+        return KeywordBoardEffect(
+          mode: KeywordBoardMode.highlight,
+          highlightSquares: passers,
+          arrows: passerRuns(c, passers),
+        );
+      },
+    ),
+  ];
+
+  static final Map<String, KeywordDefinition> _byToken = () {
+    final map = <String, KeywordDefinition>{};
+    for (final d in all) {
+      map[d.id] = d;
+      for (final a in d.aliases) {
+        map[a] = d;
+      }
+    }
+    return map;
+  }();
+
+  static KeywordDefinition? resolve(String raw) {
+    final key = raw.toLowerCase().replaceAll(RegExp(r'[^a-z\-]'), '');
+    if (key.isEmpty) return null;
+    final exact = _byToken[key];
+    if (exact != null) return exact;
+    // Soft stem: prefer the *longest* token ("development" → develop, not "de").
+    KeywordDefinition? best;
+    var bestLen = -1;
+    for (final e in _byToken.entries) {
+      if (key.startsWith(e.key) &&
+          key.length <= e.key.length + 3 &&
+          e.key.length > bestLen) {
+        bestLen = e.key.length;
+        best = e.value;
+      }
+    }
+    return best;
+  }
+
+  /// Highlight-only union of every keyword in [text] (no demos / wipes).
+  static KeywordBoardEffect highlightOnlyFromText(String text, ch.Chess live) {
+    final squares = <String>{};
+    final arrows = <BoardArrow>{};
+    for (final m in RegExp(r'[A-Za-z\-]+').allMatches(text)) {
+      final def = resolve(m.group(0)!);
+      if (def == null) continue;
+      final effect = def.boardForContext(live, allowDemo: false);
+      if (effect.mode == KeywordBoardMode.highlight) {
+        squares.addAll(effect.highlightSquares);
+        arrows.addAll(effect.arrows);
+      }
+    }
+    if (squares.isEmpty && arrows.isEmpty) return KeywordBoardEffect.none;
+    return KeywordBoardEffect(
+      mode: KeywordBoardMode.highlight,
+      highlightSquares: squares,
+      arrows: arrows.take(6).toList(),
+    );
+  }
+}
+
+ch.Color _me(ch.Chess c) => KeywordRegistry.perspective ?? c.turn;
+
+ch.Color _them(ch.Chess c) =>
+    _me(c) == ch.Color.WHITE ? ch.Color.BLACK : ch.Color.WHITE;
+
+KeywordBoardEffect _highlightPieces(
+  ch.Chess chess,
+  Set types, {
+  List<BoardArrow> arrows = const [],
+}) {
+  final squares = <String>{};
+  for (final f in 'abcdefgh'.split('')) {
+    for (var r = 1; r <= 8; r++) {
+      final sq = '$f$r';
+      final p = chess.get(sq);
+      if (p != null && types.contains(p.type)) squares.add(sq);
+    }
+  }
+  return KeywordBoardEffect(
+    mode: KeywordBoardMode.highlight,
+    highlightSquares: squares,
+    arrows: arrows,
+  );
+}
+
+/// Knights / bishops / rooks still sitting on their side's back rank.
+Set<String> _undevelopedHomePieces(ch.Chess chess) {
+  final types = {ch.Chess.KNIGHT, ch.Chess.BISHOP, ch.Chess.ROOK};
+  final squares = <String>{};
+  for (final f in 'abcdefgh'.split('')) {
+    for (final r in [1, 8]) {
+      final sq = '$f$r';
+      final p = chess.get(sq);
+      if (p == null || !types.contains(p.type)) continue;
+      final homeRank = p.color == ch.Color.WHITE ? 1 : 8;
+      if (r == homeRank) squares.add(sq);
+    }
+  }
+  return squares;
+}
+
+KeywordBoardEffect _highlightOpenFiles(ch.Chess chess) {
+  final h = analyzePosition(chess);
+  final squares = <String>{};
+  for (final file in h.openFiles) {
+    for (var r = 1; r <= 8; r++) {
+      squares.add('$file$r');
+    }
+  }
+  return KeywordBoardEffect(
+    mode: KeywordBoardMode.highlight,
+    highlightSquares: squares,
+    arrows: fileRuns(chess, h.openFiles),
+  );
+}
