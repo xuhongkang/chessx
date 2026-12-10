@@ -60,6 +60,8 @@ jobs:
     name: Build ${{ matrix.name }}
     needs: check
     runs-on: ${{ matrix.os }}
+    # Ubuntu stopped packaging WPE WebKit after 22.04; Debian ships it.
+    container: ${{ matrix.container }}
     strategy:
       fail-fast: false
       matrix:
@@ -72,29 +74,27 @@ jobs:
             target: windows
           - name: Linux
             os: ubuntu-latest
+            container: debian:trixie
             target: linux
           - name: Android
             os: ubuntu-latest
             target: android
     steps:
-      - uses: actions/checkout@v4
-
       - name: Linux build dependencies
         if: matrix.target == 'linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config \
-            libgtk-3-dev liblzma-dev libstdc++-12-dev \
-            libsecret-1-dev libjsoncpp-dev \
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl git unzip xz-utils zip file \
+            clang cmake ninja-build pkg-config libstdc++-14-dev \
+            libgtk-3-dev liblzma-dev libsecret-1-dev libjsoncpp-dev \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-            libepoxy-dev libwayland-dev libwpe-1.0-dev
-          # The web view (flutter_inappwebview) renders with WPE WebKit; take
-          # the newest API the runner's distro ships.
-          for api in 2.0 1.1 1.0; do
-            if sudo apt-get install -y "libwpewebkit-$api-dev"; then break; fi
-          done
-          sudo apt-get install -y libwpebackend-fdo-1.0-dev || true
+            libepoxy-dev libwayland-dev \
+            libwpewebkit-2.0-dev libwpe-1.0-dev libwpebackend-fdo-1.0-dev
+          git config --global --add safe.directory '*'
           pkg-config --list-all | grep -Ei '^(wpe|wpebackend)' || true
+
+      - uses: actions/checkout@v4
 
       - name: Java for Android
         if: matrix.target == 'android'
@@ -214,9 +214,10 @@ jobs:
             (or run \`xattr -dr com.apple.quarantine chessx.app\`).
           - **Windows:** unzip and run \`chessx.exe\`; if SmartScreen appears, choose
             **More info → Run anyway**.
-          - **Linux:** extract and run \`bundle/chessx\`. Online play uses WPE WebKit;
-            on Debian/Ubuntu install it with \`sudo apt install libwpewebkit-1.1-0 libwpebackend-fdo-1.0-1\`
-            (Linux web view support is in beta).
+          - **Linux** (beta; Debian 13+, Fedora 42+, Arch): install WPE WebKit first
+            (\`sudo apt install libwpewebkit-2.0-1 libwpebackend-fdo-1.0-1\`,
+            \`sudo dnf install wpewebkit\` or \`sudo pacman -S wpewebkit\`), then extract and
+            run \`bundle/chessx\`. Ubuntu 24.04 no longer packages WPE WebKit.
           - **Android:** allow installs from your browser or file manager, then open the APK.
 
           The chess engine (Stockfish) is installed from inside the app on first use.

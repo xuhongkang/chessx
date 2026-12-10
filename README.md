@@ -10,17 +10,21 @@ Cross-platform Flutter client with a **bespoke chess board** driven by **hidden 
 |---|:---:|:---:|---|
 | macOS (Apple Silicon + Intel) | ✅ | ✅ | `ChessX-<version>-macos.zip` |
 | Windows 10/11 (x64) | ✅ | ✅ (WebView2) | `ChessX-<version>-windows-x64.zip` |
-| Linux (x64) | ✅ | ✅ beta (WPE WebKit) | `ChessX-<version>-linux-x64.tar.gz` |
+| Linux (x64) — beta | ✅ | ✅ (WPE WebKit) | `ChessX-<version>-linux-x64.tar.gz` |
 | Android (arm64) | ✅ | ✅ | `ChessX-<version>-android-arm64.apk` |
 | iOS | ✅ | ✅ | build from source |
 
 Grab the latest build from [Releases](https://github.com/xuhongkang/chessx/releases).
 
 - **Windows** needs the WebView2 runtime (preinstalled on Windows 11 and current Windows 10).
-- **Linux** online play runs on the beta Linux web view of `flutter_inappwebview`, which
-  renders with WPE WebKit. Install the runtime first, e.g. on Debian/Ubuntu:
-  `sudo apt install libwpewebkit-1.1-0 libwpebackend-fdo-1.0-1`.
-  Practice play works without it.
+- **Linux** uses the beta Linux web view of `flutter_inappwebview`, which renders with
+  WPE WebKit. The release build targets Debian 13+, Fedora 42+ and Arch; install WPE WebKit
+  before the first launch:
+  - Debian: `sudo apt install libwpewebkit-2.0-1 libwpebackend-fdo-1.0-1`
+  - Fedora: `sudo dnf install wpewebkit`
+  - Arch: `sudo pacman -S wpewebkit`
+
+  Ubuntu 24.04 no longer packages WPE WebKit, so the release build doesn't run there.
 - **iOS** builds aren't published (they need an Apple signing identity); run it from Xcode or
   `flutter run` on a device.
 
