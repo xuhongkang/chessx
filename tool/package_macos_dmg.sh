@@ -25,16 +25,24 @@ fi
 
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/chessx-dmg.XXXXXX")"
 RW_DMG="${STAGE}.rw.dmg"
-MOUNTPOINT="$(mktemp -d "${TMPDIR:-/tmp}/chessx-mnt.XXXXXX")"
+# Finder's `tell disk` only works for volumes under /Volumes/<name>.
+MOUNTPOINT="/Volumes/$VOLNAME"
 MOUNTED=0
 cleanup() {
   if [[ "$MOUNTED" -eq 1 ]]; then
     hdiutil detach "$MOUNTPOINT" -quiet || hdiutil detach "$MOUNTPOINT" -force -quiet || true
   fi
-  rm -rf "$STAGE" "$MOUNTPOINT"
+  # Detach any leftover attachment of this image.
+  hdiutil detach "$RW_DMG" -quiet 2>/dev/null || true
+  rm -rf "$STAGE"
   rm -f "$RW_DMG"
 }
 trap cleanup EXIT
+
+# Ensure a stale volume from a previous run is not in the way.
+if [[ -d "$MOUNTPOINT" ]]; then
+  hdiutil detach "$MOUNTPOINT" -quiet || hdiutil detach "$MOUNTPOINT" -force -quiet || true
+fi
 
 mkdir -p "$STAGE/.background"
 ditto "$APP" "$STAGE/ChessX.app"
@@ -53,9 +61,12 @@ hdiutil create \
   -ov \
   "$RW_DMG" >/dev/null
 
-hdiutil attach "$RW_DMG" -readwrite -noverify -noautoopen -nobrowse \
-  -mountpoint "$MOUNTPOINT" >/dev/null
+hdiutil attach "$RW_DMG" -readwrite -noverify -noautoopen -nobrowse >/dev/null
 MOUNTED=1
+if [[ ! -d "$MOUNTPOINT" ]]; then
+  echo "Expected mount at $MOUNTPOINT" >&2
+  exit 1
+fi
 
 ditto "$STAGE/ChessX.app" "$MOUNTPOINT/ChessX.app"
 cp -a "$STAGE/Applications" "$MOUNTPOINT/Applications"
