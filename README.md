@@ -1,6 +1,28 @@
 # ChessX
 
-Cross-platform Flutter client (macOS, Windows, Linux, Android, iOS) with a **bespoke chess board** driven by **hidden WebView DOM automation** against Lichess and Chess.com.
+**Play Lichess and Chess.com on your desktop and phone — macOS, Windows, Linux, Android and iOS.**
+
+Cross-platform Flutter client with a **bespoke chess board** driven by **hidden WebView DOM automation** against Lichess and Chess.com.
+
+## Platform support
+
+| Platform | Practice vs. Stockfish | Online play (Lichess, Chess.com) | Download |
+|---|:---:|:---:|---|
+| macOS (Apple Silicon + Intel) | ✅ | ✅ | `ChessX-<version>-macos.zip` |
+| Windows 10/11 (x64) | ✅ | ✅ (WebView2) | `ChessX-<version>-windows-x64.zip` |
+| Linux (x64) | ✅ | ✅ beta (WPE WebKit) | `ChessX-<version>-linux-x64.tar.gz` |
+| Android (arm64) | ✅ | ✅ | `ChessX-<version>-android-arm64.apk` |
+| iOS | ✅ | ✅ | build from source |
+
+Grab the latest build from [Releases](https://github.com/xuhongkang/chessx/releases).
+
+- **Windows** needs the WebView2 runtime (preinstalled on Windows 11 and current Windows 10).
+- **Linux** online play runs on the beta Linux web view of `flutter_inappwebview`, which
+  renders with WPE WebKit. Install the runtime first, e.g. on Debian/Ubuntu:
+  `sudo apt install libwpewebkit-1.1-0 libwpebackend-fdo-1.0-1`.
+  Practice play works without it.
+- **iOS** builds aren't published (they need an Apple signing identity); run it from Xcode or
+  `flutter run` on a device.
 
 ## Features
 
@@ -19,7 +41,8 @@ flutter run -d macos
 # or: flutter run -d windows / linux / an Android or iOS device
 ```
 
-Windows requires the WebView2 runtime.
+Building for Linux needs the WPE WebKit development packages (see the
+`Linux build dependencies` step in `.github/workflows/release.yml`).
 
 ## Architecture
 
@@ -52,9 +75,8 @@ platform, and creates release `v1.2.0` with:
 | Android (arm64) | `ChessX-<version>-android-arm64.apk` |
 
 For a local Android build, run `tool/patch_android_plugins.sh` after
-`flutter pub get` (the web view plugin still uses a ProGuard default that
-Android Gradle Plugin 9 rejects). The desktop builds are not code-signed. Linux has no web view yet, so it
-supports practice play only. The Android APK is signed with a debug key unless
+`flutter pub get` (the Stockfish plugin's Gradle file predates Android Gradle
+Plugin 9). The desktop builds are not code-signed. The Android APK is signed with a debug key unless
 these repository secrets are set: `ANDROID_KEYSTORE_BASE64` (base64 of a `.jks`),
 `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and optionally
 `ANDROID_KEY_PASSWORD`. Keep one key for good so installed copies can update.

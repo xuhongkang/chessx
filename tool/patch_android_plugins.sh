@@ -2,8 +2,6 @@
 # Some plugins' Android builds predate Android Gradle Plugin 9 / Gradle 9.
 # Patch the resolved copies in place; run after `flutter pub get` (safe to
 # rerun):
-#  - flutter_inappwebview_android 1.1.x: getDefaultProguardFile('proguard-android.txt')
-#    is rejected; use the optimizing default.
 #  - stockfish 1.8.x: jcenter() and lintOptions {} no longer exist.
 set -euo pipefail
 
@@ -34,9 +32,6 @@ patch() {
   rm -f "$gradle.bak"
   echo "patched $gradle"
 }
-
-patch flutter_inappwebview_android \
-  "s/'proguard-android\.txt'/'proguard-android-optimize.txt'/g"
 
 patch stockfish \
   "s/jcenter\(\)/mavenCentral()/g" \

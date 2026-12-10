@@ -81,18 +81,9 @@ class WebViewBridge extends ChangeNotifier {
     return eval('window.chessx && window.chessx.$method($encoded);');
   }
 
-  /// flutter_inappwebview has no Linux implementation yet.
-  static bool get supported => defaultTargetPlatform != TargetPlatform.linux;
-
   Future<void> ensureController({
     Duration timeout = const Duration(seconds: 15),
   }) async {
-    if (!supported) {
-      throw UnsupportedError(
-        'Online play needs a web view, which ChessX does not have on Linux '
-        'yet. Practice mode works.',
-      );
-    }
     if (controller != null && ready) return;
     try {
       await whenReady.timeout(timeout);
@@ -156,7 +147,6 @@ class WebViewBridge extends ChangeNotifier {
   /// The site's WebView. The shell keeps it off-screen and only brings it
   /// forward while [siteVisible].
   Widget buildHost() {
-    if (!supported) return const SizedBox.shrink();
     return InAppWebView(
       initialUrlRequest: URLRequest(url: WebUri('about:blank')),
       initialSettings: InAppWebViewSettings(

@@ -86,7 +86,15 @@ jobs:
           sudo apt-get install -y clang cmake ninja-build pkg-config \
             libgtk-3-dev liblzma-dev libstdc++-12-dev \
             libsecret-1-dev libjsoncpp-dev \
-            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            libepoxy-dev libwayland-dev libwpe-1.0-dev
+          # The web view (flutter_inappwebview) renders with WPE WebKit; take
+          # the newest API the runner's distro ships.
+          for api in 2.0 1.1 1.0; do
+            if sudo apt-get install -y "libwpewebkit-$api-dev"; then break; fi
+          done
+          sudo apt-get install -y libwpebackend-fdo-1.0-dev || true
+          pkg-config --list-all | grep -Ei '^(wpe|wpebackend)' || true
 
       - name: Java for Android
         if: matrix.target == 'android'
@@ -132,6 +140,9 @@ jobs:
         if: matrix.target == 'linux'
         run: |
           flutter build linux --release --build-name "$VERSION" --build-number "$BUILD_NUMBER"
+          echo "Runtime packages behind the web view:"
+          ldd build/linux/x64/release/bundle/lib/libflutter_inappwebview_linux_plugin.so \
+            | awk '/wpe|WPE/ {print $3}' | xargs -r -n1 readlink -f | xargs -r dpkg -S 2>/dev/null || true
           tar -czf "ChessX-$VERSION-linux-x64.tar.gz" -C build/linux/x64/release bundle
 
       - name: Android signing key
@@ -203,8 +214,9 @@ jobs:
             (or run \`xattr -dr com.apple.quarantine chessx.app\`).
           - **Windows:** unzip and run \`chessx.exe\`; if SmartScreen appears, choose
             **More info → Run anyway**.
-          - **Linux:** extract and run \`bundle/chessx\`. Online play (Lichess /
-            Chess.com) needs a web view, which Linux does not have yet; practice works.
+          - **Linux:** extract and run \`bundle/chessx\`. Online play uses WPE WebKit;
+            on Debian/Ubuntu install it with \`sudo apt install libwpewebkit-1.1-0 libwpebackend-fdo-1.0-1\`
+            (Linux web view support is in beta).
           - **Android:** allow installs from your browser or file manager, then open the APK.
 
           The chess engine (Stockfish) is installed from inside the app on first use.
