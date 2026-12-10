@@ -68,9 +68,12 @@ flutter test --tags visual test/visual   # renders screens to build/screens/
 
 ## Releases
 
-Builds are published from GitHub Actions: **Actions → Release → Run workflow**,
-enter a version (e.g. `1.2.0`); tick "dry run" to only build. The workflow analyzes and tests, builds every
-platform, and creates release `v1.2.0` with:
+Builds are published from GitHub Actions: **Actions → Release → Run workflow**.
+The version is chosen for you from the latest GitHub release (patch bump by
+default, e.g. `1.1.3` → `1.1.4`; tick **big release** for a minor bump,
+e.g. `1.1.3` → `1.2.0`). The first release uses the version in `pubspec.yaml`.
+Tick **dry run** to only build. The workflow analyzes and tests, builds every
+platform, and creates the release with:
 
 | Platform | File |
 |---|---|
