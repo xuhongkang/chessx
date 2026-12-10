@@ -157,8 +157,9 @@ jobs:
       - name: Build Android
         if: matrix.target == 'android'
         run: |
-          flutter build apk --release --build-name "$VERSION" --build-number "$BUILD_NUMBER"
-          cp build/app/outputs/flutter-apk/app-release.apk "ChessX-$VERSION-android.apk"
+          flutter build apk --release --target-platform android-arm64 \
+            --build-name "$VERSION" --build-number "$BUILD_NUMBER"
+          cp build/app/outputs/flutter-apk/app-release.apk "ChessX-$VERSION-android-arm64.apk"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -195,7 +196,7 @@ jobs:
           | macOS (Apple Silicon + Intel) | \`ChessX-$VERSION-macos.zip\` |
           | Windows (x64) | \`ChessX-$VERSION-windows-x64.zip\` |
           | Linux (x64) | \`ChessX-$VERSION-linux-x64.tar.gz\` |
-          | Android | \`ChessX-$VERSION-android.apk\` |
+          | Android (arm64) | \`ChessX-$VERSION-android-arm64.apk\` |
 
           These builds are not code-signed by Apple or Microsoft:
           - **macOS:** unzip, then right-click chessx.app and choose **Open** the first time

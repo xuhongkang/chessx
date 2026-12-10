@@ -49,7 +49,7 @@ platform, and creates release `v1.2.0` with:
 | macOS | `ChessX-<version>-macos.zip` |
 | Windows x64 | `ChessX-<version>-windows-x64.zip` |
 | Linux x64 | `ChessX-<version>-linux-x64.tar.gz` |
-| Android | `ChessX-<version>-android.apk` |
+| Android (arm64) | `ChessX-<version>-android-arm64.apk` |
 
 For a local Android build, run `tool/patch_android_plugins.sh` after
 `flutter pub get` (the web view plugin still uses a ProGuard default that
