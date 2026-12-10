@@ -153,8 +153,10 @@ jobs:
         if: matrix.target == 'macos'
         run: |
           flutter build macos --release --build-name "$VERSION" --build-number "$BUILD_NUMBER"
-          ditto -c -k --sequesterRsrc --keepParent \
-            build/macos/Build/Products/Release/chessx.app "ChessX-$VERSION-macos.zip"
+          tool/package_macos_dmg.sh \
+            build/macos/Build/Products/Release/chessx.app \
+            "ChessX-$VERSION-macos.dmg" \
+            "ChessX $VERSION"
 
       - name: Build Windows
         if: matrix.target == 'windows'
@@ -203,6 +205,7 @@ jobs:
         with:
           name: chessx-${{ matrix.target }}
           path: |
+            ChessX-*.dmg
             ChessX-*.zip
             ChessX-*.tar.gz
             ChessX-*.apk
@@ -232,14 +235,17 @@ jobs:
 
           | Platform | File |
           |---|---|
-          | macOS (Apple Silicon + Intel) | \`ChessX-$VERSION-macos.zip\` |
+          | macOS (Apple Silicon + Intel) | \`ChessX-$VERSION-macos.dmg\` |
           | Windows (x64) | \`ChessX-$VERSION-windows-x64.zip\` |
           | Linux (x64) | \`ChessX-$VERSION-linux-x64.tar.gz\` |
           | Android (arm64) | \`ChessX-$VERSION-android-arm64.apk\` |
 
           These builds are not code-signed by Apple or Microsoft:
-          - **macOS:** unzip, then right-click chessx.app and choose **Open** the first time
-            (or run \`xattr -dr com.apple.quarantine chessx.app\`).
+          - **macOS:** open the DMG and drag **ChessX** onto **Applications**. The first
+            launch will warn that the app is from an unidentified developer — right-click
+            the app → **Open** (or run \`xattr -dr com.apple.quarantine /Applications/ChessX.app\`).
+            Removing that Gatekeeper prompt for everyone requires an Apple Developer
+            Program membership, a Developer ID certificate, and notarization.
           - **Windows:** unzip and run \`chessx.exe\`; if SmartScreen appears, choose
             **More info → Run anyway**.
           - **Linux** (beta; Debian 13+, Fedora 42+, Arch): install WPE WebKit first

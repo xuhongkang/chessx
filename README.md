@@ -8,7 +8,7 @@ Cross-platform Flutter client with a **bespoke chess board** driven by **hidden 
 
 | Platform | Practice vs. Stockfish | Online play (Lichess, Chess.com) | Download |
 |---|:---:|:---:|---|
-| macOS (Apple Silicon + Intel) | ✅ | ✅ | `ChessX-<version>-macos.zip` |
+| macOS (Apple Silicon + Intel) | ✅ | ✅ | `ChessX-<version>-macos.dmg` |
 | Windows 10/11 (x64) | ✅ | ✅ (WebView2) | `ChessX-<version>-windows-x64.zip` |
 | Linux (x64) — beta | ✅ | ✅ (WPE WebKit) | `ChessX-<version>-linux-x64.tar.gz` |
 | Android (arm64) | ✅ | ✅ | `ChessX-<version>-android-arm64.apk` |
@@ -16,6 +16,13 @@ Cross-platform Flutter client with a **bespoke chess board** driven by **hidden 
 
 Grab the latest build from [Releases](https://github.com/xuhongkang/chessx/releases).
 
+- **macOS:** open the DMG and drag **ChessX** into **Applications**. Gatekeeper will warn on
+  the first launch because releases are not Apple-notarized yet — right-click the app →
+  **Open**, or run `xattr -dr com.apple.quarantine /Applications/ChessX.app`. There is no
+  free way to silence that for downloads from the internet; it needs an [Apple Developer
+  Program](https://developer.apple.com/programs/) membership (~$99/year), a **Developer ID
+  Application** certificate, and notarization. Ad-hoc signing does not help for apps people
+  download.
 - **Windows** needs the WebView2 runtime (preinstalled on Windows 11 and current Windows 10).
 - **Linux** uses the beta Linux web view of `flutter_inappwebview`, which renders with
   WPE WebKit. The release build targets Debian 13+, Fedora 42+ and Arch; install WPE WebKit
@@ -77,14 +84,16 @@ platform, and creates the release with:
 
 | Platform | File |
 |---|---|
-| macOS | `ChessX-<version>-macos.zip` |
+| macOS | `ChessX-<version>-macos.dmg` |
 | Windows x64 | `ChessX-<version>-windows-x64.zip` |
 | Linux x64 | `ChessX-<version>-linux-x64.tar.gz` |
 | Android (arm64) | `ChessX-<version>-android-arm64.apk` |
 
-For a local Android build, run `tool/patch_android_plugins.sh` after
-`flutter pub get` (the Stockfish plugin's Gradle file predates Android Gradle
-Plugin 9). The desktop builds are not code-signed. The Android APK is signed with a debug key unless
-these repository secrets are set: `ANDROID_KEYSTORE_BASE64` (base64 of a `.jks`),
-`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and optionally
-`ANDROID_KEY_PASSWORD`. Keep one key for good so installed copies can update.
+A local macOS disk image (app + Applications shortcut) is
+`tool/package_macos_dmg.sh` after `flutter build macos --release`. For a local Android
+build, run `tool/patch_android_plugins.sh` after `flutter pub get` (the Stockfish plugin's
+Gradle file predates Android Gradle Plugin 9). The desktop builds are not code-signed. The
+Android APK is signed with a debug key unless these repository secrets are set:
+`ANDROID_KEYSTORE_BASE64` (base64 of a `.jks`), `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS`, and optionally `ANDROID_KEY_PASSWORD`. Keep one key for good so
+installed copies can update.
