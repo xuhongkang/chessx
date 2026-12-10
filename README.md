@@ -46,7 +46,8 @@ flutter run -d macos
 ```
 
 Building for Linux needs the WPE WebKit development packages (see the
-`Linux build dependencies` step in `.github/workflows/release.yml`).
+`Linux build dependencies` step in `.github/workflows/release.yml`); with WPE WebKit
+older than 2.50, run `tool/patch_linux_plugins.sh` after `flutter pub get`.
 
 ## Architecture
 

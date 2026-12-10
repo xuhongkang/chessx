@@ -122,6 +122,10 @@ jobs:
         if: matrix.target == 'android'
         run: tool/patch_android_plugins.sh
 
+      - name: Patch Linux plugins
+        if: matrix.target == 'linux'
+        run: tool/patch_linux_plugins.sh
+
       - name: Build macOS
         if: matrix.target == 'macos'
         run: |
