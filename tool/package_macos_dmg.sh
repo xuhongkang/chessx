@@ -9,7 +9,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="${1:-$ROOT/build/macos/Build/Products/Release/chessx.app}"
 OUT="${2:-$ROOT/ChessX.dmg}"
+# Volume names with spaces break some CI attach/osascript paths.
 VOLNAME="${3:-ChessX}"
+VOLNAME="${VOLNAME// /}"
 BG="$ROOT/assets/branding/dmg_background.png"
 
 if [[ ! -d "$APP" ]]; then
@@ -22,13 +24,14 @@ if [[ ! -f "$BG" ]]; then
 fi
 
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/chessx-dmg.XXXXXX")"
-RW_DMG="$(mktemp "${TMPDIR:-/tmp}/chessx-rw.XXXXXX").dmg"
-MOUNT=""
+RW_DMG="${STAGE}.rw.dmg"
+MOUNTPOINT="$(mktemp -d "${TMPDIR:-/tmp}/chessx-mnt.XXXXXX")"
+MOUNTED=0
 cleanup() {
-  if [[ -n "$MOUNT" && -d "$MOUNT" ]]; then
-    hdiutil detach "$MOUNT" -quiet || hdiutil detach "$MOUNT" -force -quiet || true
+  if [[ "$MOUNTED" -eq 1 ]]; then
+    hdiutil detach "$MOUNTPOINT" -quiet || hdiutil detach "$MOUNTPOINT" -force -quiet || true
   fi
-  rm -rf "$STAGE"
+  rm -rf "$STAGE" "$MOUNTPOINT"
   rm -f "$RW_DMG"
 }
 trap cleanup EXIT
@@ -38,29 +41,31 @@ ditto "$APP" "$STAGE/ChessX.app"
 ln -s /Applications "$STAGE/Applications"
 cp "$BG" "$STAGE/.background/background.png"
 
-SIZE_MB="$(du -sm "$STAGE" | awk '{print int($1) + 40}')"
+SIZE_MB="$(du -sm "$STAGE" | awk '{print int($1) + 50}')"
 
+# Empty writable image, then copy in — more reliable on GitHub runners than
+# create-from-srcfolder + remount.
 hdiutil create \
   -volname "$VOLNAME" \
-  -srcfolder "$STAGE" \
-  -ov -fs HFS+ -format UDRW \
+  -fs HFS+ \
+  -fsargs "-c c=64,a=16,e=16" \
   -size "${SIZE_MB}m" \
+  -ov \
   "$RW_DMG" >/dev/null
 
-MOUNT="$(hdiutil attach -readwrite -noverify -noautoopen "$RW_DMG" \
-  | awk '/\/Volumes\//{print $NF; exit}')"
-if [[ -z "$MOUNT" || ! -d "$MOUNT" ]]; then
-  echo "Failed to mount temporary DMG" >&2
-  exit 1
-fi
+hdiutil attach "$RW_DMG" -readwrite -noverify -noautoopen -nobrowse \
+  -mountpoint "$MOUNTPOINT" >/dev/null
+MOUNTED=1
 
-# Hide Finder clutter that would otherwise show in the window.
-[[ -d "$MOUNT/.fseventsd" ]] && chflags hidden "$MOUNT/.fseventsd" || true
-[[ -d "$MOUNT/.background" ]] && chflags hidden "$MOUNT/.background" || true
-[[ -e "$MOUNT/.DS_Store" ]] && chflags hidden "$MOUNT/.DS_Store" || true
+ditto "$STAGE/ChessX.app" "$MOUNTPOINT/ChessX.app"
+cp -a "$STAGE/Applications" "$MOUNTPOINT/Applications"
+mkdir -p "$MOUNTPOINT/.background"
+cp "$BG" "$MOUNTPOINT/.background/background.png"
+chflags hidden "$MOUNTPOINT/.background" || true
+[[ -d "$MOUNTPOINT/.fseventsd" ]] && chflags hidden "$MOUNTPOINT/.fseventsd" || true
 
-# Classic drag-to-install layout: app left, Applications right, arrow background.
-osascript <<EOF
+# Classic drag-to-install layout. Skip quietly if Finder automation is unavailable (CI).
+if osascript <<EOF
 tell application "Finder"
   tell disk "$VOLNAME"
     open
@@ -77,21 +82,18 @@ tell application "Finder"
     update without registering applications
     delay 1
     close
-    open
-    delay 1
-    set the bounds of container window to {200, 120, 760, 480}
-    close
   end tell
 end tell
 EOF
+then
+  echo "Applied Finder drag-to-install layout"
+else
+  echo "Finder layout skipped (osascript unavailable); DMG still has app + Applications link"
+fi
 
 sync
-# Blessing the volume helps Finder remember the view settings.
-if command -v bless >/dev/null 2>&1; then
-  bless --folder "$MOUNT" --openfolder "$MOUNT" 2>/dev/null || true
-fi
-hdiutil detach "$MOUNT" -quiet
-MOUNT=""
+hdiutil detach "$MOUNTPOINT" -quiet
+MOUNTED=0
 
 mkdir -p "$(dirname "$OUT")"
 rm -f "$OUT"

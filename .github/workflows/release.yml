@@ -156,7 +156,7 @@ jobs:
           tool/package_macos_dmg.sh \
             build/macos/Build/Products/Release/chessx.app \
             "ChessX-$VERSION-macos.dmg" \
-            "ChessX $VERSION"
+            ChessX
 
       - name: Build Windows
         if: matrix.target == 'windows'
