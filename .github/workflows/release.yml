@@ -12,6 +12,10 @@ on:
         description: "Mark as a pre-release"
         type: boolean
         default: false
+      dry_run:
+        description: "Build only; keep the files on the run instead of publishing a release"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -157,6 +161,7 @@ jobs:
   release:
     name: Publish release
     needs: build
+    if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
