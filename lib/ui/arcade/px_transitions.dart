@@ -10,8 +10,8 @@ CustomTransitionPage<void> pxPage(GoRouterState state, Widget child) {
   return CustomTransitionPage<void>(
     key: state.pageKey,
     child: child,
-    transitionDuration: AppMotion.slow,
-    reverseTransitionDuration: AppMotion.normal,
+    transitionDuration: const Duration(milliseconds: 420),
+    reverseTransitionDuration: AppMotion.slow,
     transitionsBuilder: (context, animation, _, child) {
       return AnimatedBuilder(
         animation: animation,

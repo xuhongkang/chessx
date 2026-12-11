@@ -27,8 +27,10 @@ class AppUpdater {
   @visibleForTesting
   static bool isNewer(String remote, String local) {
     List<int> parts(String v) {
-      final cleaned =
-          v.trim().replaceFirst(RegExp(r'^v', caseSensitive: false), '');
+      final cleaned = v.trim().replaceFirst(
+        RegExp(r'^v', caseSensitive: false),
+        '',
+      );
       final core = cleaned.split(RegExp(r'[-+]')).first;
       return core.split('.').map((s) => int.tryParse(s) ?? 0).toList();
     }

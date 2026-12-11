@@ -1,7 +1,7 @@
+import 'package:chess/chess.dart' as ch;
 import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:chessx/objectives/objectives_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:chessx/automation/adapters/platform_adapter.dart';
@@ -9,11 +9,15 @@ import 'package:chessx/automation/bridge/webview_bridge.dart';
 import 'package:chessx/board/chess_board.dart';
 import 'package:chessx/game/app_controller.dart';
 import 'package:chessx/game/credential_store.dart';
+import 'package:chessx/game/game_phase.dart';
+import 'package:chessx/objectives/objective_defs.dart';
 import 'package:chessx/objectives/models.dart';
 import 'package:chessx/openings/opening_repository.dart';
 import 'package:chessx/tactics/move_insight.dart';
+import 'package:chessx/ui/feedback/feedback_intent.dart';
 import 'package:chessx/ui/feedback/feedback_system.dart';
 import 'package:chessx/ui/screens/game_screen.dart';
+import 'package:chessx/ui/widgets/opening_cards_panel.dart';
 import 'package:chessx/ui/theme/app_theme.dart';
 
 import '../support/fake_session.dart';
@@ -85,70 +89,84 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   });
 
-  testWidgets('clicking away defers a call to its glowing shelf slot', (
+  const french =
+      'r1bqkbnr/pp3ppp/2n1p3/2ppP3/3P4/2P2N2/PP3PPP/RNBQKB1R w KQkq - 0 6';
+
+  void middlegame(SessionHarness h, List<Objective> objectives) {
+    h.session.objectives
+      ..trained = objectives
+      ..states = {}
+      ..refresh(
+        chess: ch.Chess()..load(french),
+        phase: GamePhase.middlegame,
+        playerIsWhite: true,
+        uciMoves: List.filled(12, 'a1a1'),
+        openings: OpeningRepository(),
+      );
+  }
+
+  testWidgets('a quick check is one click and steers the objective', (
     tester,
   ) async {
     final h = await pumpGame(tester, const Size(1440, 900));
-
-    h.session.objectives
-      ..callSet = defaultCalls
-      ..unlock(QuestId.chooseStance);
-    await tester.pump(const Duration(seconds: 2));
-    expect(find.text('Choose your stance'), findsOneWidget);
-
-    await tester.tapAt(
-      tester.getTopLeft(find.byType(ChessBoardView)) + const Offset(40, 40),
-    );
+    middlegame(h, const [Objective.maneuvering]);
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Choose your stance'), findsNothing);
-    expect(h.session.objectives.revisitQuests.single.id, QuestId.chooseStance);
-    expect(find.text('1 WAITING'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('relic-chooseStance')));
-    await tester.pump(const Duration(seconds: 2));
-    expect(find.text('Choose your stance'), findsOneWidget);
-
-    await tester.tap(find.text('ATTACK'));
-    await tester.pump(const Duration(seconds: 1));
-    expect(find.text('Choose your stance'), findsNothing);
-    expect(h.session.objectives.stance, PlayerStance.attack);
     expect(
-      find.text('1/${h.session.objectives.callSet.length}'),
+      find.byKey(const ValueKey('quick-check-maneuvering')),
       findsOneWidget,
     );
+    expect(find.textContaining('Open or closed?'), findsOneWidget);
+    // Actions mode: the pending check replaces the objective cards.
+    expect(find.byKey(const ValueKey('actions-mode')), findsOneWidget);
+    expect(find.byKey(const ValueKey('objective-maneuvering')), findsNothing);
+    expect(find.text('OBJECTIVES'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('quick-maneuvering-open')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('quick-check-maneuvering')), findsNothing);
+    expect(find.byKey(const ValueKey('actions-mode')), findsNothing);
+    expect(find.text('Open · bishops & lines'), findsOneWidget);
+    expect(find.textContaining('BOARD READS CLOSED'), findsOneWidget);
+    expect(find.byKey(const ValueKey('task-fixBadBishop')), findsOneWidget);
+
+    // Reading it again flips the branch and its tasks.
+    await tester.tap(
+      find.byKey(const ValueKey('objective-reread-maneuvering')),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const ValueKey('quick-maneuvering-closed')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Closed · knights & space'), findsOneWidget);
+    expect(find.textContaining('BOARD AGREES'), findsOneWidget);
+    expect(find.byKey(const ValueKey('task-occupyOutpost')), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await tester.pump(const Duration(seconds: 5));
   });
 
-  testWidgets('a call shows board clues, then the board checks it', (
+  testWidgets('later moves the check aside without blocking the board', (
     tester,
   ) async {
-    final h = await pumpGame(tester, const Size(1440, 900));
-    final objs = h.session.objectives;
+    final h = await pumpGame(tester, const Size(390, 844));
+    middlegame(h, const [Objective.maneuvering, Objective.attacking]);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(h.session.objectives.dueCheck, Objective.maneuvering);
+    // On phones the check sits above the tabs, whatever tab is open.
+    await tester.tap(find.text('MOVES'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      find.byKey(const ValueKey('quick-check-maneuvering')),
+      findsOneWidget,
+    );
 
-    objs.unlock(QuestId.chooseStance);
-    await tester.pump(const Duration(seconds: 2));
-    expect(find.text('WHAT THE BOARD SAYS'), findsOneWidget);
-    expect(find.byKey(const ValueKey('quest-clue-0')), findsOneWidget);
-    expect(find.text('FITS PLAN'), findsNothing);
-    await tester.tap(find.text('ATTACK'));
-    await tester.pump(const Duration(seconds: 1));
-
-    // Called "take a file" with every file shut: the board disagrees.
-    objs.unlock(QuestId.rookPlan);
-    await tester.pump(const Duration(seconds: 2));
-    await tester.tap(find.text('TAKE A FILE'));
-    await tester.pump(const Duration(seconds: 1));
-    expect(objs.isChallenged(QuestId.rookPlan), isTrue);
-    expect(find.text('BOARD CHANGED'), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('relic-rookPlan')));
-    await tester.pump(const Duration(seconds: 1));
-    expect(find.text('WHAT CHANGED'), findsOneWidget);
-    expect(find.text('The pawns closed every file again.'), findsOneWidget);
-    await tester.tap(find.text('KEEP'));
-    await tester.pump(const Duration(seconds: 1));
-    expect(objs.isChallenged(QuestId.rookPlan), isFalse);
-    expect(find.text('BOARD CHANGED'), findsNothing);
+    await tester.tap(
+      find.byKey(const ValueKey('quick-check-later-maneuvering')),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('quick-check-maneuvering')), findsNothing);
+    expect(h.session.objectives.dueCheck, Objective.attacking);
+    expect(tester.takeException(), isNull);
     await tester.pump(const Duration(seconds: 5));
   });
 
@@ -162,6 +180,8 @@ void main() {
     expect(find.text('VICTORY'), findsOneWidget);
     expect(find.text('PLAY AGAIN'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('REVIEW BOARD'));
+    await tester.pump();
     await tester.tap(find.text('REVIEW BOARD'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('VICTORY'), findsNothing);
@@ -181,6 +201,26 @@ void main() {
 
     expect(find.text('OBJECTIVES'), findsOneWidget);
     expect(find.text('BOOK MOVES'), findsOneWidget);
+    final lead = h.session.objectives.trained.first;
+    final panel = find
+        .descendant(
+          of: find.byType(GoalsPanel),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    final scroll = tester.state<ScrollableState>(panel).position;
+    await tester.scrollUntilVisible(
+      find.byKey(ValueKey('objective-${lead.name}')),
+      120,
+      scrollable: panel,
+    );
+    expect(find.byKey(ValueKey('objective-${lead.name}')), findsOneWidget);
+    // The title and stage stay pinned while the cards scroll.
+    scroll.jumpTo(scroll.maxScrollExtent);
+    await tester.pump();
+    expect(find.text('OBJECTIVES').hitTestable(), findsOneWidget);
+    scroll.jumpTo(0);
+    await tester.pump();
 
     // Hovering a book card previews the plan that move leads to.
     final first = h.session.openingCards.first.moveSan;
@@ -198,6 +238,13 @@ void main() {
 
     await tester.runAsync(() => h.play(['f4', 'exf4']));
     await tester.pump(const Duration(milliseconds: 300));
+    // Pending checks hold the panel in actions mode; set them aside.
+    for (final c in h.session.objectives.dueChecks) {
+      h.session.objectives.snoozeCheck(c);
+    }
+    h.session.objectives.notifyListeners();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
     expect(h.session.objectives.plan, OpeningPlan.aggro);
     expect(find.byKey(const ValueKey('plan-card')), findsOneWidget);
     expect(
@@ -208,6 +255,25 @@ void main() {
       findsOneWidget,
     );
     await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('the accuracy letter sounds its rises and drops', (tester) async {
+    final heard = <FeedbackIntent>[];
+    FeedbackSystem.instance.debugSink = heard.add;
+    final h = await pumpGame(tester, const Size(1440, 900));
+    await tester.runAsync(() => h.play(['e4', 'Nf6']));
+    await tester.pump(const Duration(milliseconds: 300));
+    heard.clear();
+
+    await tester.runAsync(() => h.play(['Qg4']));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      heard.where((i) => i.name.startsWith('accuracyDown')),
+      hasLength(1),
+      reason: 'hanging the queen drops the letter',
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(seconds: 2));
   });
 
   testWidgets('a fork gets called out and graded on the board', (tester) async {

@@ -2,6 +2,40 @@
   if (window.__chessxBridge) return;
   window.__chessxBridge = true;
 
+  // The site page is never on screen; sites that pause while "hidden" would
+  // stop playing the game the app is showing.
+  try {
+    Object.defineProperty(Document.prototype, 'hidden', { get: () => false, configurable: true });
+    Object.defineProperty(Document.prototype, 'visibilityState', { get: () => 'visible', configurable: true });
+    window.addEventListener('visibilitychange', (e) => e.stopImmediatePropagation(), true);
+  } catch (_) {}
+
+  // The app plays its own sounds; the site page stays silent. Web Audio
+  // sources are cut loose as they start, so graphs built before the bridge
+  // loaded are silenced too.
+  try {
+    const AS = window.AudioScheduledSourceNode;
+    if (AS && AS.prototype.start) {
+      const start = AS.prototype.start;
+      AS.prototype.start = function (...args) {
+        try {
+          this.disconnect();
+        } catch (_) {}
+        return start.apply(this, args);
+      };
+    }
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function (...args) {
+      this.muted = true;
+      return play.apply(this, args);
+    };
+  } catch (_) {}
+  const muteSite = () => {
+    document.querySelectorAll('audio, video').forEach((m) => {
+      m.muted = true;
+    });
+  };
+
   const post = (payload) => {
     try {
       if (window.flutter_inappwebview && window.flutter_inappwebview.callHandler) {
@@ -156,6 +190,13 @@
     queue: [],
     gameId: null,
     sans: [],
+    // ply -> san / uci from socket move messages. The export lags ongoing
+    // games by a few moves, so these are the only source for the newest plies.
+    byPly: {},
+    uciByPly: {},
+    fen: null,
+    fenPly: 0,
+    pending: null,
     side: null,
     ended: null,
     syncing: false,
@@ -164,6 +205,63 @@
     mismatchSince: 0,
     lastResyncAt: 0,
   };
+
+  // Export moves fill in history; socket moves past them are kept. The
+  // export never takes back a ply we already saw on the socket.
+  const mergeLive = (exported) => {
+    const base = exported ? exported.slice() : live.sans.slice();
+    let conflict = false;
+    if (exported) {
+      for (let i = 0; i < Math.min(exported.length, live.sans.length); i++) {
+        if (exported[i] !== live.sans[i]) {
+          conflict = true;
+          break;
+        }
+      }
+    }
+    if (conflict) {
+      // A takeback or a fresh game: forget socket plies past the export.
+      Object.keys(live.byPly).forEach((p) => {
+        if (+p > base.length) {
+          delete live.byPly[p];
+          delete live.uciByPly[p];
+        }
+      });
+    }
+    let p = base.length + 1;
+    while (live.byPly[p]) {
+      base.push(live.byPly[p]);
+      p += 1;
+    }
+    if (!conflict && live.sans.length > base.length) return live.sans.slice();
+    return base;
+  };
+
+  // Castling rights guessed from where kings and rooks stand.
+  const castlingFrom = (placement) => {
+    const rows = String(placement).split('/');
+    if (rows.length !== 8) return '-';
+    const expand = (r) => r.replace(/\d/g, (n) => '.'.repeat(+n));
+    const r8 = expand(rows[0]);
+    const r1 = expand(rows[7]);
+    let c = '';
+    if (r1[4] === 'K' && r1[7] === 'R') c += 'K';
+    if (r1[4] === 'K' && r1[0] === 'R') c += 'Q';
+    if (r8[4] === 'k' && r8[7] === 'r') c += 'k';
+    if (r8[4] === 'k' && r8[0] === 'r') c += 'q';
+    return c || '-';
+  };
+
+  // Full FEN for the newest socket position, only when the move list
+  // hasn't caught up to it yet.
+  const liveFen = () => {
+    if (!live.fen || live.fenPly <= live.sans.length) return null;
+    const placement = String(live.fen).split(' ')[0];
+    const turn = live.fenPly % 2 === 1 ? 'b' : 'w';
+    return `${placement} ${turn} ${castlingFrom(placement)} - 0 ${Math.floor(live.fenPly / 2) + 1}`;
+  };
+
+  const knownPly = () => Math.max(live.sans.length, live.fenPly);
 
   const myLichessId = () =>
     text(document.querySelector('#user_tag')).split('\n')[0].trim().toLowerCase();
@@ -208,12 +306,21 @@
       return;
     }
     if (m.t === 'move' && m.d && m.d.san) {
+      const ply = +m.d.ply;
+      if (ply > 0) {
+        live.byPly[ply] = m.d.san;
+        if (m.d.uci) live.uciByPly[ply] = m.d.uci;
+        if (m.d.fen && ply >= live.fenPly) {
+          live.fen = m.d.fen;
+          live.fenPly = ply;
+        }
+        if (live.pending && ply >= live.pending.ply) live.pending = null;
+      }
       if (live.syncing) {
         live.dirty = true;
-      } else if (m.d.ply === live.sans.length + 1) {
-        live.sans.push(m.d.san);
-      } else if (m.d.ply > live.sans.length + 1) {
-        resyncLive();
+      } else {
+        live.sans = mergeLive(null);
+        if (ply > live.sans.length) resyncLive();
       }
     } else if (m.t === 'endData' && m.d) {
       live.ended = endText(m.d.winner, m.d.status);
@@ -254,7 +361,7 @@
       });
       const j = await r.json();
       if (live.gameId !== id) return;
-      live.sans = String(j.moves || '').split(' ').filter(Boolean);
+      live.sans = mergeLive(String(j.moves || '').split(' ').filter(Boolean));
       live.synced = true;
       live.lastResyncAt = Date.now();
       // Force the next tick to re-post moves even if the list looks the same.
@@ -279,35 +386,6 @@
     if (live.dirty) resyncLive();
   }
 
-  // Authoritative board FEN from chessground when the move list is incomplete.
-  const lichessFen = () => {
-    try {
-      const cg =
-        (window.lichess && window.lichess.round && window.lichess.round.chessground) ||
-        (window.lichess && window.lichess.analysis && window.lichess.analysis.chessground);
-      if (cg) {
-        if (typeof cg.getFen === 'function') {
-          const f = cg.getFen();
-          if (f) {
-            const turn =
-              (typeof cg.state === 'function' ? cg.state() : cg.state || {}).turnColor === 'black'
-                ? 'b'
-                : 'w';
-            return f.includes(' ') ? f : `${f} ${turn} - - 0 1`;
-          }
-        }
-        const st = typeof cg.state === 'function' ? cg.state() : cg.state;
-        if (st && st.fen) {
-          const turn = st.turnColor === 'black' ? 'b' : 'w';
-          return String(st.fen).includes(' ') ? st.fen : `${st.fen} ${turn} - - 0 1`;
-        }
-      }
-      const node = document.querySelector('[data-fen]');
-      if (node) return node.getAttribute('data-fen');
-    } catch (_) {}
-    return null;
-  };
-
   // Color comes from the game export / player id — never from board
   // orientation (players can flip the board in account settings).
   const lichessSide = () => live.side || null;
@@ -318,7 +396,7 @@
   // object knows the moves, the player's color and the result regardless
   // of how the board is drawn, and accepts moves.
   const isChessCom = /chess\.com$/i.test(location.hostname);
-  const cc = { session: 0, ended: false };
+  const cc = { session: 0, ended: false, pending: null };
 
   const ccGame = () => {
     const b = document.querySelector('wc-chess-board');
@@ -699,13 +777,18 @@
       if (lichessGameId()) {
         live.ack += 1;
         sendLive({ t: 'move', d: { u: uci, b: 0, a: live.ack } });
+        // Confirmed when the socket echoes this ply; retried from tick().
+        live.pending = { uci, ply: knownPly() + 1, at: Date.now(), tries: 1 };
         return true;
       }
       if (ccGameKey()) {
         try {
           const move = { from: uci.slice(0, 2), to: uci.slice(2, 4), userGenerated: true, animate: false };
           if (uci.length > 4) move.promotion = uci[4];
-          ccGame().move(move);
+          const g = ccGame();
+          const before = g.getHistorySANs ? g.getHistorySANs().length : 0;
+          g.move(move);
+          cc.pending = { before, at: Date.now() };
           return true;
         } catch (e) {
           post({ type: 'error', code: 'move_failed', message: String(e) });
@@ -859,7 +942,7 @@
       let fen = null;
       try {
         if (ccKey) fen = String(ccGame().getFEN() || '') || null;
-        else if (liId) fen = lichessFen();
+        else if (liId) fen = liveFen();
       } catch (_) {}
       const profile = this.readProfile();
       const poolActive = !!document.querySelector('div.lpool.active');
@@ -885,6 +968,7 @@
 
   const tick = () => {
     try {
+      muteSite();
       const state = window.chessx.scrapeState();
       const ratingsKey = state.profile && state.profile.ratings
         ? Object.keys(state.profile.ratings)
@@ -909,6 +993,11 @@
         if (isLichess) {
           live.gameId = state.gameId;
           live.sans = [];
+          live.byPly = {};
+          live.uciByPly = {};
+          live.fen = null;
+          live.fenPly = 0;
+          live.pending = null;
           live.side = null;
           live.synced = false;
           live.ended = null;
@@ -926,7 +1015,7 @@
       if (isLichess && state.gameId && !live.ended && !live.syncing) {
         const running = document.querySelector('main.round .rclock.running');
         const runningWhite = running && running.classList.contains('rclock-white');
-        const listWhite = live.sans.length % 2 === 0;
+        const listWhite = knownPly() % 2 === 0;
         if (running && runningWhite !== listWhite) {
           if (!live.mismatchSince) live.mismatchSince = Date.now();
           else if (Date.now() - live.mismatchSince > 1000) {
@@ -936,9 +1025,45 @@
         } else {
           live.mismatchSince = 0;
         }
-        // Periodic full export even without a detected mismatch.
+        // Periodic export to fill history; merging never drops newer plies.
         if (Date.now() - (live.lastResyncAt || 0) > 5000) {
           resyncLive();
+        }
+      }
+
+      // Chess.com: the board's own history must grow with the sent move.
+      if (isChessCom && cc.pending) {
+        const g = ccGame();
+        const len = g && g.getHistorySANs ? g.getHistorySANs().length : 0;
+        if (len > cc.pending.before) {
+          cc.pending = null;
+        } else if (Date.now() - cc.pending.at > 3000) {
+          cc.pending = null;
+          post({
+            type: 'error',
+            code: 'move_unconfirmed',
+            message: 'Chess.com did not take that move. Try it again.',
+          });
+        }
+      }
+
+      // A sent move the socket hasn't echoed: resend, then give up loudly.
+      const pend = isLichess ? live.pending : null;
+      if (pend && Date.now() - pend.at > 1500) {
+        if (knownPly() >= pend.ply) {
+          live.pending = null;
+        } else if (pend.tries < 3) {
+          live.ack += 1;
+          sendLive({ t: 'move', d: { u: pend.uci, b: 0, a: live.ack } });
+          pend.tries += 1;
+          pend.at = Date.now();
+        } else {
+          live.pending = null;
+          post({
+            type: 'error',
+            code: 'move_unconfirmed',
+            message: 'Lichess did not take that move. Try it again.',
+          });
         }
       }
 

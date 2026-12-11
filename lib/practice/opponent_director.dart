@@ -116,8 +116,8 @@ class OpponentDirector extends ChangeNotifier {
 
     final g = s.grade;
     if (g != null) {
-      final winning = g == PositionGrade.a || g == PositionGrade.aPlus;
-      final losing = g == PositionGrade.dMinus || g == PositionGrade.f;
+      final winning = g.winning;
+      final losing = g.losing;
       if (winning && _aheadArmed && _myMoves > 3) {
         _aheadArmed = false;
         cues.add(CoachCue.ahead);
@@ -126,8 +126,8 @@ class OpponentDirector extends ChangeNotifier {
         _behindArmed = false;
         cues.add(CoachCue.behind);
       }
-      if (g.index >= PositionGrade.c.index) _aheadArmed = true;
-      if (g.index <= PositionGrade.c.index) _behindArmed = true;
+      if (g.index >= PositionGrade.b.index) _aheadArmed = true;
+      if (g.index <= PositionGrade.b.index) _behindArmed = true;
     }
 
     if (s.result case final result?) {

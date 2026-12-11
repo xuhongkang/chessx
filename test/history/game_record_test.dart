@@ -20,6 +20,7 @@ GameRecord _game() => GameRecord(
   event: 'Practice · Club',
   coach: 'Grandpa Joe',
   grades: const [null, MoveGrade.book, MoveGrade.blunder, MoveGrade.great],
+  tactics: const [null, null, null, TacticKind.checkmate],
   review: 'One big slip on move 2 changed the game.',
   dialogue: const [
     SpokenLine(0, 'Sit, sit. I will pour the tea.'),
@@ -64,8 +65,22 @@ void main() {
     expect(back.white, 'You');
     expect(back.resultText, 'You won by checkmate');
     expect(back.grades, _game().grades);
+    expect(back.tactics, _game().tactics);
     expect(back.review, _game().review);
     expect(back.playerWhite, isTrue);
+  });
+
+  test('old saves without grades or tactics still load, with no marks', () {
+    final old = _game().toJson()
+      ..remove('g')
+      ..remove('k');
+    final back = GameRecord.fromJson(old)!;
+    expect(back.uci, _game().uci);
+    expect(back.grades, everyElement(isNull));
+    expect(back.tactics, isEmpty);
+    // Letters from a newer version read as nothing.
+    final newer = GameRecord.fromJson({..._game().toJson(), 'k': '..Z?'})!;
+    expect(newer.tactics, [null, null, null, null]);
   });
 
   test('long games still make short links', () {

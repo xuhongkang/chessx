@@ -5,7 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:chessx/automation/bridge/webview_bridge.dart';
 import 'package:chessx/game/app_controller.dart';
 import 'package:chessx/game/credential_store.dart';
-import 'package:chessx/objectives/models.dart';
+import 'package:chessx/coach/coach_cast.dart';
+import 'package:chessx/objectives/objective_defs.dart';
 import 'package:chessx/openings/opening_repository.dart';
 import 'package:chessx/ui/feedback/feedback_system.dart';
 import 'package:chessx/ui/screens/database_screen.dart';
@@ -44,12 +45,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
   }
 
-  test('every objective is listed in a database group', () {
-    final listed = {for (final g in objectiveGroups()) ...g.$3};
-    expect(listed, containsAll(ObjectiveId.values));
-    expect(objectiveGroups().any((g) => g.$1 == 'Other'), isFalse);
-  });
-
   for (final (name, size) in [
     ('phone', const Size(390, 844)),
     ('desktop', const Size(1440, 900)),
@@ -64,6 +59,61 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
     });
   }
+
+  testWidgets('objectives document every branch and task', (tester) async {
+    await pumpDb(tester, const Size(1440, 900), section: DbSection.objectives);
+    for (final c in Objective.values) {
+      final card = find.byKey(
+        ValueKey('db-objective-${c.name}'),
+        skipOffstage: false,
+      );
+      await tester.scrollUntilVisible(
+        card,
+        300,
+        scrollable: find.descendant(
+          of: find.byKey(const ValueKey('db-scroll')),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      expect(card, findsOneWidget, reason: c.name);
+      for (final b in c.def.branches) {
+        expect(
+          find.byKey(
+            ValueKey('db-branch-${c.name}-${b.id}'),
+            skipOffstage: false,
+          ),
+          findsOneWidget,
+          reason: '${c.name}/${b.id}',
+        );
+        for (final t in b.tasks) {
+          expect(
+            find.byKey(
+              ValueKey('db-task-${c.name}-${b.id}-${t.name}'),
+              skipOffstage: false,
+            ),
+            findsOneWidget,
+          );
+        }
+      }
+      expect(
+        find.text(c.def.check.question, skipOffstage: false),
+        findsWidgets,
+      );
+    }
+    expect(find.textContaining('lower-rated'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('coaches show their objectives and quick checks', (tester) async {
+    await pumpDb(tester, const Size(1440, 900), section: DbSection.coaches);
+    final c = CoachId.values.first;
+    expect(find.byKey(ValueKey('db-coach-checks-${c.name}')), findsOneWidget);
+    for (final t in c.objectives) {
+      expect(find.text(t.chip), findsWidgets);
+    }
+    await tester.pump(const Duration(seconds: 2));
+  });
 
   testWidgets('the explorer hops from position to position', (tester) async {
     await pumpDb(tester, const Size(1440, 900));

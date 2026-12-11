@@ -62,6 +62,7 @@ class GameRecord {
     this.opponent,
     this.dialogue = const [],
     this.grades = const [],
+    this.tactics = const [],
     this.review,
     this.source = GameSource.local,
   });
@@ -96,6 +97,9 @@ class GameRecord {
   /// Move grade per ply (null where nothing stood out).
   final List<MoveGrade?> grades;
 
+  /// The tactic each ply landed, if any (empty for older or imported games).
+  final List<TacticKind?> tactics;
+
   /// The coach's takeaway, when there was one.
   final String? review;
   final GameSource source;
@@ -125,6 +129,7 @@ class GameRecord {
     opponent: opponent,
     dialogue: dialogue ?? this.dialogue,
     grades: grades,
+    tactics: tactics,
     review: review ?? this.review,
     source: source ?? this.source,
   );
@@ -161,6 +166,7 @@ class GameRecord {
     if (opponent != null) 'x': opponent,
     if (dialogue.isNotEmpty) 'd': [for (final l in dialogue) l.toJson()],
     if (grades.any((g) => g != null)) 'g': _gradesToString(grades),
+    if (tactics.any((t) => t != null)) 'k': _tacticsToString(tactics),
     if (review != null) 'v': review,
     's': source.name,
   };
@@ -194,6 +200,7 @@ class GameRecord {
             ?SpokenLine.fromJson(l),
         ],
         grades: _gradesFromString(j['g'] as String?, uci.length),
+        tactics: _tacticsFromString(j['k'] as String?, uci.length),
         review: j['v'] as String?,
         source:
             source ??
@@ -375,5 +382,24 @@ String _gradesToString(List<MoveGrade?> grades) =>
 List<MoveGrade?> _gradesFromString(String? s, int plies) {
   if (s == null) return List.filled(plies, null);
   final back = {for (final e in _gradeChars.entries) e.value: e.key};
+  return [for (var i = 0; i < plies; i++) i < s.length ? back[s[i]] : null];
+}
+
+const _tacticChars = {
+  TacticKind.fork: 'f',
+  TacticKind.pin: 'p',
+  TacticKind.skewer: 's',
+  TacticKind.discovered: 'd',
+  TacticKind.doubleCheck: 'c',
+  TacticKind.checkmate: 'm',
+};
+
+String _tacticsToString(List<TacticKind?> tactics) =>
+    tactics.map((t) => t == null ? '.' : _tacticChars[t]!).join();
+
+/// Unknown letters (from a newer version) read as no tactic.
+List<TacticKind?> _tacticsFromString(String? s, int plies) {
+  if (s == null) return const [];
+  final back = {for (final e in _tacticChars.entries) e.value: e.key};
   return [for (var i = 0; i < plies; i++) i < s.length ? back[s[i]] : null];
 }

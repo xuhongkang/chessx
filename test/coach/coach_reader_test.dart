@@ -119,13 +119,14 @@ void main() {
           ),
         ),
       ],
-      callsMade: 2,
-      callsHolding: 1,
-      objectivesDone: 3,
+      readsMade: 2,
+      readsAgreed: 1,
+      tasksDone: 3,
     );
     expect(review.text, contains('move 7'));
     expect(review.text, contains('hangs the knight on e5'));
-    expect(review.text, contains('1 of your 2 calls held up'));
+    expect(review.text, contains('agreed with 1 of your 2 reads'));
+    expect(review.text, contains('3 tasks done'));
   });
 
   test('engine info lines parse into scored lines', () {

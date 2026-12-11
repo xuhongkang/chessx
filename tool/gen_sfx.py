@@ -250,6 +250,37 @@ SOUNDS: dict[str, tuple] = {
         Note(0.32, 0.38, note_hz("C#4"), "pulse", 0.45, sweep=0.8, release=0.8),
         Note(0, 0.7, note_hz("C#2"), "tri", 0.5, release=0.5),
     ], 0.5),
+    # Accuracy letter moves: up / down, one step, two, three or more.
+    "grade_up_1": (seq(["E5", "A5"], 0.05, "pulse25", 0.35, hold=1.3), 0.38),
+    "grade_up_2": (
+        seq(["E5", "A5", "C#6"], 0.05, "pulse25", 0.38, hold=1.3)
+        + [Note(0, 0.22, note_hz("A3"), "tri", 0.4, release=0.6)],
+        0.45,
+    ),
+    "grade_up_3": (
+        [Note(0, 0.18, 400, "noise", 0.18, sweep=6.0, release=0.6)]
+        + seq(["A4", "C#5", "E5", "A5", "C#6", "E6"], 0.04, "pulse25", 0.38, hold=1.3)
+        + [Note(0.24, 0.32, note_hz("A6"), "pulse12", 0.3, release=0.9),
+           Note(0, 0.56, note_hz("A2"), "tri", 0.5, release=0.5)],
+        0.55,
+    ),
+    "grade_down_1": (seq(["A4", "E4"], 0.07, "pulse25", 0.3, hold=1.2), 0.32),
+    "grade_down_2": (
+        [Note(0, 0.08, note_hz("A4"), "pulse", 0.35),
+         Note(0.09, 0.08, note_hz("F4"), "pulse", 0.35),
+         Note(0.18, 0.2, note_hz("D4"), "pulse", 0.35, sweep=0.94, release=0.8),
+         Note(0, 0.38, note_hz("D2"), "tri", 0.45, release=0.5)],
+        0.45,
+    ),
+    "grade_down_3": (
+        [Note(0, 0.12, 700, "noise", 0.45, sweep=0.2, release=0.7),
+         Note(0, 0.09, note_hz("A4"), "pulse", 0.4),
+         Note(0.1, 0.09, note_hz("F4"), "pulse", 0.4),
+         Note(0.2, 0.09, note_hz("D4"), "pulse", 0.4),
+         Note(0.3, 0.4, note_hz("A3"), "pulse", 0.4, sweep=0.75, release=0.85),
+         Note(0, 0.75, note_hz("D2"), "tri", 0.55, sweep=0.8, release=0.5)],
+        0.55,
+    ),
     "objective": (
         seq(["A5", "E6"], 0.06, "pulse25", 0.4, hold=1.2)
         + [Note(0.12, 0.18, note_hz("A6"), "pulse12", 0.3, release=0.9)],

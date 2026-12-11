@@ -12,12 +12,26 @@ void main() {
   late SessionHarness h;
   late List<FeedbackIntent> heard;
   late GameFeedbackWatcher watcher;
+  late List<FeedbackIntent> onOpen;
 
   setUp(() async {
     heard = [];
     final harness = SessionHarness.start();
     h = await harness;
     watcher = GameFeedbackWatcher(h.session, emit: heard.add);
+    onOpen = List.of(heard);
+    heard.clear();
+  });
+
+  test('a game screen opening on a fresh game plays the start sound', () {
+    expect(onOpen, [FeedbackIntent.gameStart]);
+  });
+
+  test('a new game on the same screen plays the start sound', () async {
+    await h.play(['e4']);
+    heard.clear();
+    await h.emit(const MatchFoundEvent(url: 'test://next'));
+    expect(heard, contains(FeedbackIntent.gameStart));
   });
 
   tearDown(() async {

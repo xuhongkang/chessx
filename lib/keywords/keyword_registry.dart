@@ -13,7 +13,7 @@ import 'package:chessx/objectives/position_heuristics.dart';
 ///
 /// ## Solution
 /// Any UI string can embed registry terms. Hover → gloss card + optional
-/// board effect. Leave → clear. Definitions live here so quests, phase
+/// board effect. Leave → clear. Definitions live here so tasks, phase
 /// blurbs, and objectives share one vocabulary.
 ///
 /// See `lib/keywords/README.md`.

@@ -22,8 +22,10 @@ import 'package:chessx/history/game_history.dart';
 import 'package:chessx/history/game_record.dart';
 import 'package:chessx/keywords/keyword_definition.dart';
 import 'package:chessx/ui/arcade/px_button.dart';
+import 'package:chessx/ui/arcade/px_loader.dart';
+import 'package:chessx/ui/arcade/px_sprite.dart';
 import 'package:chessx/tactics/move_insight.dart';
-import 'package:chessx/objectives/models.dart';
+import 'package:chessx/objectives/objective_defs.dart';
 import 'package:chessx/openings/opening_repository.dart';
 import 'package:chessx/practice/practice_opponents.dart';
 import 'package:chessx/practice/practice_progress.dart';
@@ -35,6 +37,7 @@ import 'package:chessx/ui/screens/lobby_screen.dart';
 import 'package:chessx/ui/screens/playback_screen.dart';
 import 'package:chessx/ui/theme/app_theme.dart';
 import 'package:chessx/ui/theme/app_type.dart';
+import 'package:chessx/ui/widgets/tag_chip.dart';
 
 import '../support/fake_session.dart';
 
@@ -160,6 +163,12 @@ void main() {
       await tester.ensureVisible(find.byKey(const ValueKey('tier-rook')));
       await tester.pump(const Duration(milliseconds: 100));
       await _capture(tester, 'lobby_tiers_$name');
+      await tester.ensureVisible(find.byKey(const ValueKey('coach-lee')));
+      await tester.pump(const Duration(milliseconds: 100));
+      await _capture(tester, 'lobby_coaches_$name');
+      await tester.ensureVisible(find.byKey(const ValueKey('coach-none')));
+      await tester.pump(const Duration(milliseconds: 100));
+      await _capture(tester, 'lobby_coaches_more_$name');
     });
 
     testWidgets('game $name', (tester) async {
@@ -204,15 +213,12 @@ void main() {
         session: h.session,
         platform: ChessPlatform.practice,
       );
-      final objs = h.session.objectives;
       await tester.runAsync(
         () => h.play([
           'e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nd4', 'Nxe5', 'Qg5', //
         ]),
       );
-      if (objs.activeQuest != null) objs.skipActiveQuest();
       await tester.runAsync(() => h.play(['Nxf7']));
-      if (objs.activeQuest != null) objs.skipActiveQuest();
       for (var i = 0; i < 8; i++) {
         await tester.pump(const Duration(milliseconds: 50));
       }
@@ -232,60 +238,49 @@ void main() {
         session: h.session,
         platform: ChessPlatform.practice,
       );
+      final objs = h.session.objectives
+        ..trained = const [Objective.maneuvering, Objective.attacking]
+        ..states = {};
+      // A French Advance: the center locks and the structure matters.
       await tester.runAsync(
         () => h.play([
-          'e4',
-          'e5',
-          'Nf3',
-          'Nc6',
-          'Bc4',
-          'Bc5',
-          'O-O',
-          'Nf6',
-          'd3',
-          'd6',
+          'e4', 'e6', 'd4', 'd5', 'e5', 'c5', 'c3', 'Nc6', 'Nf3', 'Qb6', //
+          'Bd3', 'Bd7', 'O-O', 'cxd4', 'cxd4', 'Nxd4', //
         ]),
       );
-      final objs = h.session.objectives;
-      if (objs.activeQuest != null) objs.skipActiveQuest();
-      objs.unlock(QuestId.chooseStance);
-      objs.answerActiveQuest('strategic');
-      objs.unlock(QuestId.openOrClosed);
-      objs.skipActiveQuest();
+      expect(objs.dueCheck, isNotNull);
       return h;
     }
 
-    testWidgets('decision $name', (tester) async {
-      final h = await midgame(tester);
-      final objs = h.session.objectives;
-      objs.revisit(QuestId.chooseStance);
+    testWidgets('quickcheck $name', (tester) async {
+      await midgame(tester);
       for (var i = 0; i < 40; i++) {
         await tester.pump(const Duration(milliseconds: 50));
       }
-      final clue = objs.cluesFor(QuestId.chooseStance).first;
-      h.session.setKeywordEffect(
-        KeywordBoardEffect(
-          mode: KeywordBoardMode.highlight,
-          highlightSquares: clue.squares,
-          arrows: clue.arrows,
-        ),
-        owner: 'quest',
-      );
-      await tester.pump(const Duration(milliseconds: 100));
-      await _capture(tester, 'decision_$name');
+      await _capture(tester, 'quickcheck_$name');
       await tester.pump(const Duration(seconds: 5));
     });
 
-    testWidgets('challenged $name', (tester) async {
+    testWidgets('objectives $name', (tester) async {
       final h = await midgame(tester);
       final objs = h.session.objectives;
-      objs.unlock(QuestId.rookPlan);
-      objs.answerActiveQuest('behind_passer');
-      objs.revisit(QuestId.rookPlan);
-      for (var i = 0; i < 40; i++) {
+      objs.answerCheck(Objective.maneuvering, 'closed');
+      for (var i = 0; i < 20; i++) {
         await tester.pump(const Duration(milliseconds: 50));
       }
-      await _capture(tester, 'challenged_$name');
+      final task = objs.stateOf(Objective.maneuvering).tasks.first;
+      h.session.setKeywordEffect(
+        KeywordBoardEffect(
+          mode: KeywordBoardMode.highlight,
+          highlightSquares: task.squares,
+          arrows: task.arrows,
+        ),
+        owner: 'task',
+      );
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await _capture(tester, 'objectives_$name');
       await tester.pump(const Duration(seconds: 5));
     });
 
@@ -313,10 +308,11 @@ void main() {
     for (final section in [
       DbSection.openings,
       DbSection.keywords,
-      DbSection.decisions,
+      DbSection.objectives,
       DbSection.grades,
       DbSection.coaches,
       DbSection.famous,
+      DbSection.tips,
     ]) {
       testWidgets('database ${section.name} $name', (tester) async {
         final openings = OpeningRepository();
@@ -334,6 +330,31 @@ void main() {
           await tester.pump(const Duration(milliseconds: 300));
         }
         await _capture(tester, 'database_${section.name}_$name');
+        if (section == DbSection.grades) {
+          await tester.scrollUntilVisible(
+            find.byKey(const ValueKey('db-tactic-checkmate')),
+            200,
+            scrollable: find.byType(Scrollable).last,
+          );
+          await tester.pump(const Duration(milliseconds: 200));
+          await _capture(tester, 'database_grades_tactics_$name');
+          await tester.scrollUntilVisible(
+            find.byKey(const ValueKey('db-error-dubious')),
+            200,
+            scrollable: find.byType(Scrollable).last,
+          );
+          await tester.pump(const Duration(milliseconds: 200));
+          await _capture(tester, 'database_grades_mistakes_$name');
+        }
+        if (section == DbSection.objectives) {
+          await tester.scrollUntilVisible(
+            find.byKey(const ValueKey('db-branch-maneuvering-closed')),
+            300,
+            scrollable: find.byType(Scrollable).last,
+          );
+          await tester.pump(const Duration(milliseconds: 200));
+          await _capture(tester, 'database_objectives_maneuvering_$name');
+        }
         if (section == DbSection.keywords && name == 'desktop') {
           for (final id in ['storm', 'space', 'initiative', 'trap']) {
             await tester.tap(find.widgetWithText(PxChip, id).first);
@@ -401,6 +422,14 @@ void main() {
                   _ => null,
                 },
             ],
+            tactics: [
+              for (var i = 0; i < mine.uci.length; i++)
+                switch (i) {
+                  8 => TacticKind.fork,
+                  13 => TacticKind.checkmate,
+                  _ => null,
+                },
+            ],
             review:
                 'Smothered right in front of him! That knight never let go.\n'
                 'You turned a trap line into a mate in 7. Keep the queen '
@@ -425,6 +454,54 @@ void main() {
           await tester.pump(const Duration(milliseconds: 300));
         }
         await _capture(tester, 'playback_${view}_$name');
+        if (view == 'mine') {
+          // 5.Nxf7: a mistake that forks queen and rook, as stored.
+          for (var i = 0; i < 5; i++) {
+            await tester.tap(find.byKey(const ValueKey('pb-prev')));
+            await tester.pump();
+          }
+          await tester.pump(const Duration(milliseconds: 300));
+          await _capture(tester, 'playback_graded_$name');
+        }
+      });
+    }
+
+    if (name == 'desktop') {
+      testWidgets('objective icons', (tester) async {
+        await pump(
+          tester,
+          Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 24,
+                    runSpacing: 24,
+                    children: [
+                      for (final o in Objective.values)
+                        SizedBox(
+                          width: 150,
+                          child: Column(
+                            children: [
+                              PxSprite(objectiveSprite(o), size: 96),
+                              const SizedBox(height: 8),
+                              objectiveChip(o),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 32),
+                  const PxLoader(label: 'Loading famous games', center: false),
+                ],
+              ),
+            ),
+          ),
+          const Size(1100, 560),
+        );
+        await _capture(tester, 'objective_icons');
       });
     }
   }

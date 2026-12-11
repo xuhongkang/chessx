@@ -62,12 +62,19 @@ void main() {
     }
   });
 
-  test('strength shows as a rough band around the real rating', () {
+  test('each opponent has an exact, unique, believable rating', () {
+    final ratings = PracticeOpponent.values.map((o) => o.rating).toList();
+    expect(ratings.toSet().length, ratings.length);
     for (final o in PracticeOpponent.values) {
-      final (low, high) = o.eloGuess;
-      expect(o.elo, inInclusiveRange(low, high), reason: o.name);
-      expect(o.eloGuessLabel, endsWith('?'));
-      expect(o.eloGuessLabel, isNot(contains('${o.elo}')), reason: o.name);
+      expect(o.rating % 10, isNot(0), reason: o.name);
+      expect(
+        (o.rating - o.difficulty.elo).abs(),
+        lessThanOrEqualTo(270),
+        reason: o.name,
+      );
+      if (o.difficulty.usesUciElo) {
+        expect(o.rating, greaterThanOrEqualTo(1320), reason: o.name);
+      }
     }
   });
 
@@ -120,8 +127,7 @@ void main() {
       for (final cue in CoachCue.values) {
         if (cue == CoachCue.book ||
             cue == CoachCue.leftBook ||
-            cue == CoachCue.objective ||
-            cue == CoachCue.challengeDone) {
+            cue == CoachCue.objective) {
           continue;
         }
         expect(o.lines(cue), isNotEmpty, reason: '${o.name}/$cue');

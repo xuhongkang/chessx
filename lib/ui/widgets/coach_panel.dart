@@ -11,8 +11,10 @@ import 'package:chessx/ui/theme/app_colors.dart';
 import 'package:chessx/ui/feedback/feedback_intent.dart';
 import 'package:chessx/ui/feedback/feedback_system.dart';
 import 'package:chessx/ui/theme/app_type.dart';
+import 'package:chessx/ui/widgets/tag_chip.dart';
 
-/// The backseat coach: portrait, their latest line, and their challenges.
+/// The backseat coach: portrait, their latest line, and the objectives they
+/// train.
 /// [compact] is a single strip for phones.
 class CoachPanel extends StatefulWidget {
   const CoachPanel({
@@ -34,19 +36,14 @@ class CoachPanel extends StatefulWidget {
 
 class _CoachPanelState extends State<CoachPanel> {
   int _lines = 0;
-  int _done = 0;
 
   CoachDirector get coach => widget.coach;
   bool get compact => widget.compact;
-
-  int get _doneCount =>
-      coach.challenges.values.where((s) => s == ChallengeStatus.done).length;
 
   @override
   void initState() {
     super.initState();
     _lines = coach.history.length;
-    _done = _doneCount;
     coach.addListener(_onCoach);
   }
 
@@ -65,17 +62,13 @@ class _CoachPanelState extends State<CoachPanel> {
     super.dispose();
   }
 
-  /// A new line chirps; a finished challenge chimes.
+  /// A new line chirps.
   void _onCoach() {
     final lines = coach.history.length;
-    final done = _doneCount;
-    if (done > _done) {
-      FeedbackSystem.instance.emit(FeedbackIntent.objectiveDone);
-    } else if (lines > _lines) {
+    if (lines > _lines) {
       FeedbackSystem.instance.emit(FeedbackIntent.coachSpeak);
     }
     _lines = lines;
-    _done = done;
   }
 
   @override
@@ -172,14 +165,11 @@ class _CoachPanelState extends State<CoachPanel> {
                   ),
                 ],
               ),
-              if (!compact && coach.challenges.isNotEmpty) ...[
+              if (!compact) ...[
                 const SizedBox(height: 8),
-                for (final e in coach.challenges.entries)
-                  _ChallengeRow(
-                    challenge: e.key,
-                    status: e.value,
-                    accent: who.accent,
-                  ),
+                TagRow(key: const ValueKey('coach-objectives'), [
+                  for (final o in who.objectives) objectiveChip(o),
+                ], wrap: true),
               ],
             ],
           ),
@@ -280,66 +270,4 @@ class _HideButton extends StatelessWidget {
       ),
     ),
   );
-}
-
-class _ChallengeRow extends StatelessWidget {
-  const _ChallengeRow({
-    required this.challenge,
-    required this.status,
-    required this.accent,
-  });
-
-  final CoachChallenge challenge;
-  final ChallengeStatus status;
-  final Color accent;
-
-  @override
-  Widget build(BuildContext context) {
-    final (icon, color) = switch (status) {
-      ChallengeStatus.done => (PxIcons.check, AppColors.accentGreen),
-      ChallengeStatus.failed => (PxIcons.close, AppColors.textSecondary),
-      ChallengeStatus.open => (null, accent),
-    };
-    Widget row = Padding(
-      key: ValueKey('coach-challenge-${challenge.name}'),
-      padding: const EdgeInsets.only(top: 3),
-      child: Row(
-        children: [
-          SizedBox.square(
-            dimension: 12,
-            child: icon == null
-                ? DecoratedBox(
-                    decoration: BoxDecoration(
-                      border: Border.all(color: color, width: Px.border),
-                    ),
-                  )
-                : PxIcon(icon, size: 12, color: color),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              challenge.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style:
-                  AppType.bodySecondary(
-                    size: AppType.minBody,
-                    color: status == ChallengeStatus.open
-                        ? AppColors.textPrimary
-                        : color,
-                  ).copyWith(
-                    decoration: status == ChallengeStatus.failed
-                        ? TextDecoration.lineThrough
-                        : null,
-                  ),
-            ),
-          ),
-        ],
-      ),
-    );
-    if (status == ChallengeStatus.done) {
-      row = row.animate().shimmer(duration: 600.ms, color: accent);
-    }
-    return row;
-  }
 }

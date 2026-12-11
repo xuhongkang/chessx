@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:chessx/coach/coach_cast.dart';
 import 'package:chessx/coach/coach_dialogue.dart';
 import 'package:chessx/coach/coach_reader.dart';
+import 'package:chessx/objectives/objective_defs.dart';
 import 'package:chessx/tactics/move_insight.dart';
 import 'package:chessx/tactics/position_grade.dart';
 import 'package:chessx/ui/feedback/feedback_intent.dart';
@@ -34,8 +35,6 @@ class CoachLine {
   final bool ai;
 }
 
-enum ChallengeStatus { open, done, failed }
-
 /// What the director reads after each refresh.
 class CoachSnapshot {
   const CoachSnapshot({
@@ -43,11 +42,9 @@ class CoachSnapshot {
     required this.playerWhite,
     required this.insights,
     this.grade,
-    this.objectivesJustDone = 0,
-    this.minorsDeveloped = 0,
-    this.hasQueen = true,
+    this.tasksJustDone = 0,
+    this.objectiveTasks = const {},
     this.castled = false,
-    this.playerGaveCheck = false,
     this.result,
   });
 
@@ -55,13 +52,13 @@ class CoachSnapshot {
   final bool playerWhite;
   final Map<int, MoveInsight> insights;
   final PositionGrade? grade;
-  final int objectivesJustDone;
-  final int minorsDeveloped;
-  final bool hasQueen;
-  final bool castled;
 
-  /// The latest ply was the player's and it gave check.
-  final bool playerGaveCheck;
+  /// Objective tasks completed on this refresh.
+  final int tasksJustDone;
+
+  /// Tasks completed this game, per objective.
+  final Map<Objective, int> objectiveTasks;
+  final bool castled;
   final String? result;
 }
 
@@ -72,14 +69,9 @@ class CoachStats {
   bool leftBook = false;
   int? castledAt;
   int great = 0;
-  int sacs = 0;
   int blunders = 0;
   int mistakes = 0;
-  int checks = 0;
-  int objectives = 0;
-  bool reachedA = false;
-  bool lostQueenEarly = false;
-  int minors = 0;
+  int tasks = 0;
   final Set<TacticKind> tactics = {};
 }
 
@@ -113,7 +105,9 @@ class CoachDirector extends ChangeNotifier {
   CoachId? coach;
   CoachLine? current;
   final List<CoachLine> history = [];
-  Map<CoachChallenge, ChallengeStatus> challenges = {};
+
+  /// Tasks done per objective, as of the latest snapshot.
+  Map<Objective, int> objectiveTasks = const {};
   CoachStats stats = CoachStats();
 
   /// Hidden for this game by the player.
@@ -146,10 +140,7 @@ class CoachDirector extends ChangeNotifier {
     current = null;
     history.clear();
     stats = CoachStats();
-    challenges = {
-      for (final c in who?.challenges ?? const <CoachChallenge>[])
-        c: ChallengeStatus.open,
-    };
+    objectiveTasks = const {};
     hidden = false;
     _seenPly = 0;
     _lastPly = -99;
@@ -201,13 +192,10 @@ class CoachDirector extends ChangeNotifier {
       switch (grade) {
         case MoveGrade.brilliant:
           stats.great++;
-          stats.sacs++;
           cues.add((CoachCue.brilliant, null));
         case MoveGrade.great:
           stats.great++;
           cues.add((CoachCue.great, null));
-        case MoveGrade.interesting:
-          stats.sacs++;
         case MoveGrade.blunder:
           stats.blunders++;
           cues.add((CoachCue.blunder, null));
@@ -224,27 +212,21 @@ class CoachDirector extends ChangeNotifier {
         cues.add((CoachCue.tactic, ins.tactics.first.kind.label));
       }
     }
-    if (s.plies > _seenPly) {
-      if (s.playerGaveCheck) stats.checks++;
-      _seenPly = s.plies;
-    }
+    if (s.plies > _seenPly) _seenPly = s.plies;
 
     if (s.castled && stats.castledAt == null) {
       stats.castledAt = stats.myMoves;
       cues.add((CoachCue.castled, null));
     }
-    stats.minors = s.minorsDeveloped;
-    if (!s.hasQueen && stats.myMoves < 20) stats.lostQueenEarly = true;
-    if (s.objectivesJustDone > 0) {
-      stats.objectives += s.objectivesJustDone;
+    if (s.tasksJustDone > 0) {
+      stats.tasks += s.tasksJustDone;
       cues.add((CoachCue.objective, null));
     }
 
     final g = s.grade;
     if (g != null) {
-      final winning = g == PositionGrade.a || g == PositionGrade.aPlus;
-      final losing = g == PositionGrade.dMinus || g == PositionGrade.f;
-      if (winning) stats.reachedA = true;
+      final winning = g.winning;
+      final losing = g.losing;
       if (winning && _aheadArmed && stats.myMoves > 3) {
         _aheadArmed = false;
         cues.add((CoachCue.ahead, null));
@@ -253,19 +235,11 @@ class CoachDirector extends ChangeNotifier {
         _behindArmed = false;
         cues.add((CoachCue.behind, null));
       }
-      if (g.index >= PositionGrade.c.index) _aheadArmed = true;
-      if (g.index <= PositionGrade.c.index) _behindArmed = true;
+      if (g.index >= PositionGrade.b.index) _aheadArmed = true;
+      if (g.index <= PositionGrade.b.index) _behindArmed = true;
     }
 
-    for (final c in challenges.keys.toList()) {
-      if (challenges[c] != ChallengeStatus.open) continue;
-      final next = _judge(c);
-      if (next == ChallengeStatus.open) continue;
-      challenges = {...challenges, c: next};
-      if (next == ChallengeStatus.done) {
-        cues.add((CoachCue.challengeDone, c.label));
-      }
-    }
+    objectiveTasks = s.objectiveTasks;
 
     final result = s.result;
     if (result != null) {
@@ -291,55 +265,9 @@ class CoachDirector extends ChangeNotifier {
     notifyListeners();
   }
 
-  ChallengeStatus _judge(CoachChallenge c) {
-    final st = stats;
-    final m = st.myMoves;
-    ChallengeStatus by(bool done, bool failed) => done
-        ? ChallengeStatus.done
-        : (failed ? ChallengeStatus.failed : ChallengeStatus.open);
-    return switch (c) {
-      CoachChallenge.castleEarly => by(
-        st.castledAt != null && st.castledAt! <= 10,
-        st.castledAt == null && m > 10,
-      ),
-      CoachChallenge.keepQueen => by(
-        m >= 20 && !st.lostQueenEarly,
-        st.lostQueenEarly,
-      ),
-      CoachChallenge.noBlunders => by(
-        m >= 15 && st.blunders == 0,
-        st.blunders > 0,
-      ),
-      CoachChallenge.developFast => by(st.minors >= 4 && m <= 12, m > 12),
-      CoachChallenge.bookFive => by(
-        st.bookMoves >= 5,
-        st.leftBook && st.bookMoves < 5,
-      ),
-      CoachChallenge.spotTactic => by(st.tactics.isNotEmpty, false),
-      CoachChallenge.reachA => by(st.reachedA, false),
-      CoachChallenge.fiveChecks => by(st.checks >= 5, false),
-      CoachChallenge.findFork => by(
-        st.tactics.contains(TacticKind.fork),
-        false,
-      ),
-      CoachChallenge.boldSac => by(st.sacs > 0, false),
-      CoachChallenge.fourObjectives => by(st.objectives >= 4, false),
-      CoachChallenge.cleanTwenty => by(
-        m >= 20 && st.blunders + st.mistakes == 0,
-        st.blunders + st.mistakes > 0,
-      ),
-      CoachChallenge.bookEight => by(
-        st.bookMoves >= 8,
-        st.leftBook && st.bookMoves < 8,
-      ),
-      CoachChallenge.greatMove => by(st.great > 0, false),
-    };
-  }
-
   static int _priority(CoachCue c) => switch (c) {
     CoachCue.brilliant => 9,
     CoachCue.blunder => 8,
-    CoachCue.challengeDone => 7,
     CoachCue.theirBlunder || CoachCue.tactic => 6,
     CoachCue.great => 5,
     CoachCue.mistake || CoachCue.ahead || CoachCue.behind => 4,
@@ -350,7 +278,7 @@ class CoachDirector extends ChangeNotifier {
 
   static int _maxUses(CoachCue c) => switch (c) {
     CoachCue.idle || CoachCue.great || CoachCue.blunder => 2,
-    CoachCue.tactic || CoachCue.challengeDone || CoachCue.objective => 2,
+    CoachCue.tactic || CoachCue.objective => 2,
     CoachCue.brilliant || CoachCue.ahead || CoachCue.behind => 2,
     _ => 1,
   };
@@ -532,9 +460,7 @@ class CoachDirector extends ChangeNotifier {
     if (pool.isEmpty) return false;
     final raw = pool[_rng.nextInt(pool.length)];
     _spoken.add(raw);
-    final text = raw
-        .replaceAll('{tactic}', fill?.toLowerCase() ?? 'tactic')
-        .replaceAll('{challenge}', fill ?? 'that');
+    final text = raw.replaceAll('{tactic}', fill?.toLowerCase() ?? 'tactic');
     final line = CoachLine(cue, text, ply);
     _lastPly = ply;
     _uses[cue] = (_uses[cue] ?? 0) + 1;

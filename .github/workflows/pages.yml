@@ -1,0 +1,55 @@
+name: Site
+
+# Publishes the landing page to GitHub Pages: docs/ with the latest release's
+# version and download links baked in by tool/build_site.py.
+# - Pushes to main publish only when they touch the site sources.
+# - The Release workflow calls this after publishing, so a new version goes
+#   live without editing docs/.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "tool/build_site.py"
+      - ".github/workflows/pages.yml"
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  deploy:
+    name: Publish site
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tool/build_site.py _site
+      - name: Check links to local files
+        run: |
+          set -euo pipefail
+          missing=0
+          while read -r ref; do
+            if [[ ! -e "_site/$ref" ]]; then
+              echo "::error file=docs/index.html::Missing file: docs/$ref"
+              missing=1
+            fi
+          done < <(grep -oE '(src|href)="[^"#:]+"' _site/index.html | sed -E 's/^[a-z]+="//; s/"$//' | sort -u)
+          exit $missing
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

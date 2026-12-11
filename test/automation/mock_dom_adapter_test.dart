@@ -13,7 +13,7 @@ class _ScriptedEngine implements ChessEngine {
   Future<void> start() async {}
 
   @override
-  Future<void> setDifficulty(PracticeDifficulty difficulty) async {}
+  Future<void> setDifficulty(PracticeDifficulty difficulty, {int? elo}) async {}
 
   @override
   Future<String> bestMove({
@@ -44,7 +44,7 @@ class _HangingEngine implements ChessEngine {
   Future<void> start() async {}
 
   @override
-  Future<void> setDifficulty(PracticeDifficulty difficulty) async {}
+  Future<void> setDifficulty(PracticeDifficulty difficulty, {int? elo}) async {}
 
   @override
   Future<String> bestMove({

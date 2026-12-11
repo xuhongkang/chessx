@@ -21,7 +21,7 @@ class GameHistory extends ChangeNotifier {
 
   final bool persist;
   final List<GameRecord> _games = [];
-  bool loaded = false;
+  late bool loaded = !persist;
 
   /// Newest first.
   List<GameRecord> get games => List.unmodifiable(_games);

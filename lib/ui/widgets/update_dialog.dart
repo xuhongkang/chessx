@@ -2,6 +2,9 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:chessx/ui/arcade/px_loader.dart';
+import 'package:chessx/ui/arcade/px_controls.dart';
+
 import 'package:chessx/ui/arcade/px_button.dart';
 import 'package:chessx/ui/arcade/px_dialog.dart';
 import 'package:chessx/ui/theme/app_colors.dart';
@@ -9,17 +12,26 @@ import 'package:chessx/ui/theme/app_type.dart';
 import 'package:chessx/update/app_updater.dart';
 
 /// Quiet startup check. No toast when already current or the network fails.
-Future<void> checkForAppUpdate(BuildContext context, {bool quiet = true}) async {
+Future<void> checkForAppUpdate(
+  BuildContext context, {
+  bool quiet = true,
+  VoidCallback? onChecked,
+}) async {
   if (!context.mounted) return;
   try {
     final updater = AppUpdater();
-    final update = await updater.check();
+    final AppUpdate? update;
+    try {
+      update = await updater.check();
+    } finally {
+      onChecked?.call();
+    }
     if (!context.mounted) return;
     if (update == null) {
       if (!quiet) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('ChessX is up to date')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('ChessX is up to date')));
       }
       return;
     }
@@ -86,17 +98,17 @@ Future<void> _offerUpdate(
               style: AppType.bodySecondary(size: AppType.minBody),
             ),
             const SizedBox(height: 12),
-            LinearProgressIndicator(
-              value: p <= 0 ? null : p.clamp(0.0, 1.0),
-              color: AppColors.accent,
-              backgroundColor: AppColors.surfaceElevated,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              p <= 0 ? 'Starting…' : '${(p * 100).round()}%',
-              textAlign: TextAlign.center,
-              style: AppType.label(color: AppColors.textSecondary),
-            ),
+            if (p <= 0)
+              const PxLoader(label: 'Starting')
+            else ...[
+              PxProgressBar(value: p.clamp(0.0, 1.0)),
+              const SizedBox(height: 8),
+              Text(
+                '${(p * 100).round()}%',
+                textAlign: TextAlign.center,
+                style: AppType.label(color: AppColors.textSecondary),
+              ),
+            ],
           ],
         ),
       ),
@@ -105,13 +117,15 @@ Future<void> _offerUpdate(
 
   File? file;
   try {
-    file = await updater.download(update, onProgress: (p) => progress.value = p);
+    file = await updater.download(
+      update,
+      onProgress: (p) => progress.value = p,
+    );
   } catch (e) {
     if (context.mounted) {
       Navigator.of(context).pop(); // download dialog
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Download failed: $e')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Download failed: $e')));
     }
     progress.dispose();
     return;

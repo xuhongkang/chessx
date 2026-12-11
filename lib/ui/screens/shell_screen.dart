@@ -32,13 +32,16 @@ class ShellScreen extends ConsumerWidget {
             valueListenable: bridge.siteVisible,
             builder: (context, visible, _) {
               final margin = c.maxWidth < 600 ? 8.0 : 48.0;
-              // On macOS, platform views can steal mouse events even when
-              // transparent, so hidden means far off-screen.
+              // Hidden stays inside the window and painted: off-screen or
+              // fully transparent, the WebView drops out of the frame and
+              // WebKit suspends the page's timers (Chess.com freezes). A tiny
+              // corner patch keeps it live without stealing clicks.
+              const tiny = 8.0;
               return Positioned(
-                left: visible ? margin : -20000,
-                top: visible ? margin : -20000,
-                width: visible ? c.maxWidth - margin * 2 : 8,
-                height: visible ? c.maxHeight - margin * 2 : 8,
+                left: visible ? margin : c.maxWidth - tiny,
+                top: visible ? margin : c.maxHeight - tiny,
+                width: visible ? c.maxWidth - margin * 2 : tiny,
+                height: visible ? c.maxHeight - margin * 2 : tiny,
                 child: _SiteFrame(
                   bridge: bridge,
                   visible: visible,
@@ -69,7 +72,8 @@ class _SiteFrame extends StatelessWidget {
     return IgnorePointer(
       ignoring: !visible,
       child: Opacity(
-        opacity: visible ? 1 : 0,
+        // Not 0: a zero-opacity child is never painted.
+        opacity: visible ? 1 : 0.02,
         child: PxBox(
           fill: PixelPalette.ink,
           edge: AppColors.accent,

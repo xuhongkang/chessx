@@ -471,9 +471,9 @@ CoachPoint? slipPoint({
 /// The one takeaway from a finished game, for the results screen.
 CoachPoint gameReview({
   required List<(int, MoveInsight)> mine,
-  required int callsMade,
-  required int callsHolding,
-  required int objectivesDone,
+  required int readsMade,
+  required int readsAgreed,
+  required int tasksDone,
 }) {
   final blunders = [
     for (final (ply, i) in mine)
@@ -513,15 +513,17 @@ CoachPoint gameReview({
   } else if (great > 0) {
     parts.add('You found $great strong ${great == 1 ? 'move' : 'moves'}.');
   }
-  if (callsMade == 1) {
+  if (readsMade == 1) {
     parts.add(
-      callsHolding == 1
-          ? 'Your call held up.'
-          : 'The board challenged your call.',
+      readsAgreed == 1
+          ? 'The board agreed with your read.'
+          : 'The board read it differently from you once.',
     );
-  } else if (callsMade > 1) {
-    parts.add('$callsHolding of your $callsMade calls held up.');
+  } else if (readsMade > 1) {
+    parts.add('The board agreed with $readsAgreed of your $readsMade reads.');
   }
-  if (objectivesDone > 0) parts.add('$objectivesDone objectives done.');
+  if (tasksDone > 0) {
+    parts.add('$tasksDone ${tasksDone == 1 ? 'task' : 'tasks'} done.');
+  }
   return CoachPoint('review', parts.join(' '), 100);
 }

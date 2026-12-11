@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'package:chessx/ui/arcade/px_loader.dart';
+
 import 'package:chessx/ui/arcade/px_button.dart';
 import 'package:chessx/ui/arcade/px_icons.dart';
 import 'package:chessx/ui/feedback/feedback_system.dart';
@@ -114,15 +116,41 @@ class _BackdropPainter extends CustomPainter {
 }
 
 /// Checks GitHub Releases for a newer ChessX build.
-class PxUpdateButton extends StatelessWidget {
+class PxUpdateButton extends StatefulWidget {
   const PxUpdateButton({super.key});
 
   @override
+  State<PxUpdateButton> createState() => _PxUpdateButtonState();
+}
+
+class _PxUpdateButtonState extends State<PxUpdateButton> {
+  bool _checking = false;
+
+  @override
   Widget build(BuildContext context) {
+    if (_checking) {
+      return const Tooltip(
+        message: 'Checking for updates',
+        child: SizedBox(
+          width: 40,
+          height: 40,
+          child: PxLoader(label: null, block: 4),
+        ),
+      );
+    }
     return PxIconButton(
       icon: PxIcons.download,
       tooltip: 'Check for updates',
-      onPressed: () => checkForAppUpdate(context, quiet: false),
+      onPressed: () {
+        setState(() => _checking = true);
+        checkForAppUpdate(
+          context,
+          quiet: false,
+          onChecked: () {
+            if (mounted) setState(() => _checking = false);
+          },
+        );
+      },
     );
   }
 }

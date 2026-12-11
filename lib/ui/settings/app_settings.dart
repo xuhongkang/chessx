@@ -25,15 +25,14 @@ class AppSettings extends ChangeNotifier {
   /// Draw / resign need a second press.
   bool confirmActions = true;
 
-  /// Decisions pop up when they unlock. Off = they only light up on the
-  /// calls shelf until the player opens them.
-  bool autoOpenDecisions = true;
-
   /// Grade coins (!!, ?, …) and tactic call-outs (FORK!, PIN!) on the board.
   bool moveGrades = true;
 
-  /// Letter grade of the position next to the material bar.
+  /// Accuracy letter next to the material bar.
   bool positionGrade = true;
+
+  /// Show the accuracy letter during online games, not only after them.
+  bool liveAccuracyOnline = false;
 
   /// Backseat coach for new games ([CoachId] name), or 'none'.
   String coach = 'ruth';
@@ -55,9 +54,9 @@ class AppSettings extends ChangeNotifier {
     bool? animatePieces,
     bool? boardEffects,
     bool? confirmActions,
-    bool? autoOpenDecisions,
     bool? moveGrades,
     bool? positionGrade,
+    bool? liveAccuracyOnline,
     String? coach,
     String? opponent,
     String? agnesPrompt,
@@ -67,9 +66,9 @@ class AppSettings extends ChangeNotifier {
     this.animatePieces = animatePieces ?? this.animatePieces;
     this.boardEffects = boardEffects ?? this.boardEffects;
     this.confirmActions = confirmActions ?? this.confirmActions;
-    this.autoOpenDecisions = autoOpenDecisions ?? this.autoOpenDecisions;
     this.moveGrades = moveGrades ?? this.moveGrades;
     this.positionGrade = positionGrade ?? this.positionGrade;
+    this.liveAccuracyOnline = liveAccuracyOnline ?? this.liveAccuracyOnline;
     this.coach = coach ?? this.coach;
     this.opponent = opponent ?? this.opponent;
     this.agnesPrompt = agnesPrompt ?? this.agnesPrompt;
@@ -88,10 +87,10 @@ class AppSettings extends ChangeNotifier {
         animatePieces = m['animatePieces'] as bool? ?? animatePieces;
         boardEffects = m['boardEffects'] as bool? ?? boardEffects;
         confirmActions = m['confirmActions'] as bool? ?? confirmActions;
-        autoOpenDecisions =
-            m['autoOpenDecisions'] as bool? ?? autoOpenDecisions;
         moveGrades = m['moveGrades'] as bool? ?? moveGrades;
         positionGrade = m['positionGrade'] as bool? ?? positionGrade;
+        liveAccuracyOnline =
+            m['liveAccuracyOnline'] as bool? ?? liveAccuracyOnline;
         coach = m['coach'] as String? ?? coach;
         opponent = m['opponent'] as String? ?? opponent;
         agnesPrompt = m['agnesPrompt'] as String? ?? agnesPrompt;
@@ -125,9 +124,9 @@ class AppSettings extends ChangeNotifier {
           'animatePieces': animatePieces,
           'boardEffects': boardEffects,
           'confirmActions': confirmActions,
-          'autoOpenDecisions': autoOpenDecisions,
           'moveGrades': moveGrades,
           'positionGrade': positionGrade,
+          'liveAccuracyOnline': liveAccuracyOnline,
           'coach': coach,
           'opponent': opponent,
           'agnesPrompt': agnesPrompt,

@@ -6,11 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:chessx/ui/arcade/px_loader.dart';
+
 import 'package:chessx/ui/widgets/settings_dialog.dart';
 import 'package:chessx/automation/adapters/platform_adapter.dart';
 import 'package:chessx/game/app_controller.dart';
 import 'package:chessx/ui/arcade/px_button.dart';
-import 'package:chessx/ui/arcade/px_pressable.dart';
 import 'package:chessx/ui/arcade/px_scaffold.dart';
 import 'package:chessx/ui/arcade/px_sprite.dart';
 import 'package:chessx/ui/feedback/feedback_system.dart';
@@ -95,7 +96,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ),
       (
         title: 'Database',
-        subtitle: 'Openings, keywords, calls, coaches',
+        subtitle: 'Openings, keywords, objectives, coaches',
         accent: AppColors.accentHot,
         onPressed: () => context.go('/database'),
       ),
@@ -153,15 +154,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     const SizedBox(height: 20),
                     Center(
                       child: _busy
-                          ? PxBlink(
-                              child: Text(
-                                'LOADING...',
-                                style: AppType.display(
-                                  size: 16,
-                                  color: AppColors.accent,
-                                ),
-                              ),
-                            )
+                          ? const PxLoader(center: false)
                           : Text(
                               'ARROWS SELECT   ENTER START   M SOUND',
                               style: AppType.label(color: AppColors.border),

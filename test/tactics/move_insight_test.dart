@@ -98,11 +98,26 @@ void main() {
   test('static evaluation: level start, material and mate dominate', () {
     expect(evaluateFen(ch.Chess.DEFAULT_POSITION), 0);
     final upQueen = evaluateFen('4k3/8/8/8/8/8/8/3QK3 w - - 0 1');
-    expect(PositionGrade.fromCentipawns(upQueen), PositionGrade.aPlus);
+    expect(PositionGrade.fromCentipawns(upQueen), PositionGrade.sPlus);
     expect(PositionGrade.fromCentipawns(-upQueen), PositionGrade.f);
     final mated = fenAfter(['f3', 'e5', 'g4', 'Qh4#']);
     expect(evaluateFen(mated), -10000);
     final italian = fenAfter(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5']);
-    expect(PositionGrade.fromCentipawns(evaluateFen(italian)), PositionGrade.c);
+    expect(PositionGrade.fromCentipawns(evaluateFen(italian)), PositionGrade.b);
+  });
+
+  test('letter steps widen as the edge grows', () {
+    PositionGrade at(int cp) => PositionGrade.fromCentipawns(cp);
+    expect(at(0), PositionGrade.b);
+    expect(at(49), PositionGrade.b);
+    expect(at(-49), PositionGrade.b);
+    expect(at(100), PositionGrade.a);
+    expect(at(200), PositionGrade.aPlus);
+    expect(at(300), PositionGrade.s);
+    expect(at(600), PositionGrade.sPlus);
+    expect(at(-100), PositionGrade.c);
+    expect(at(-200), PositionGrade.d);
+    expect(at(-300), PositionGrade.dMinus);
+    expect(at(-600), PositionGrade.f);
   });
 }

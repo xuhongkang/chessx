@@ -54,15 +54,18 @@ class StockfishFfiEngine implements ChessEngine {
   }
 
   @override
-  Future<void> setDifficulty(PracticeDifficulty difficulty) async {
+  Future<void> setDifficulty(PracticeDifficulty difficulty, {int? elo}) async {
     await _ensureReady();
     _difficulty = difficulty;
+    _elo = elo;
     await _applyDifficulty(difficulty);
   }
 
+  int? _elo;
+
   Future<void> _applyDifficulty(PracticeDifficulty difficulty) async {
     if (difficulty.usesUciElo) {
-      final elo = difficulty.elo.clamp(1320, 3190);
+      final elo = (_elo ?? difficulty.elo).clamp(1320, 3190);
       _write('setoption name UCI_LimitStrength value true');
       _write('setoption name UCI_Elo value $elo');
       _write('setoption name Skill Level value 20');

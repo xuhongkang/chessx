@@ -104,14 +104,18 @@ class MockDomAdapter implements ChessPlatformAdapter {
     if (!_controller.isClosed) _controller.add(event);
   }
 
-  void setDifficulty(PracticeDifficulty value) {
+  void setDifficulty(PracticeDifficulty value, {int? elo}) {
     difficulty = value;
+    this.elo = elo;
   }
+
+  /// Exact engine rating for the picked opponent (see [PracticeOpponent]).
+  int? elo;
 
   Future<void> _ensureEngine() async {
     if (_engineStarted) return;
     await _engine.start();
-    await _engine.setDifficulty(difficulty);
+    await _engine.setDifficulty(difficulty, elo: elo);
     _engineStarted = true;
   }
 
@@ -144,7 +148,7 @@ class MockDomAdapter implements ChessPlatformAdapter {
   Future<void> seek(TimeControlOption tc) async {
     try {
       await _ensureEngine();
-      await _engine.setDifficulty(difficulty);
+      await _engine.setDifficulty(difficulty, elo: elo);
     } catch (e) {
       _emit(AdapterErrorEvent(code: 'engine_missing', message: '$e'));
       return;

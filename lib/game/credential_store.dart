@@ -1,9 +1,5 @@
-import 'dart:io';
-
-import 'package:flutter/foundation.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-
 import 'package:chessx/automation/adapters/platform_adapter.dart';
+import 'package:chessx/game/secret_store.dart';
 
 class StoredCredentials {
   const StoredCredentials({required this.username, required this.password});
@@ -12,52 +8,33 @@ class StoredCredentials {
 }
 
 class CredentialStore {
-  CredentialStore({FlutterSecureStorage? storage})
-    : _storage =
-          storage ??
-          FlutterSecureStorage(
-            // Avoid "required entitlement isn't present" on macOS sandbox
-            // without Keychain Sharing / provisioning profile.
-            mOptions: Platform.isMacOS
-                ? const MacOsOptions(usesDataProtectionKeychain: false)
-                : MacOsOptions.defaultOptions,
-          );
+  CredentialStore({SecretStore? secrets})
+    : _secrets = secrets ?? SecretStore.instance;
 
-  final FlutterSecureStorage _storage;
+  final SecretStore _secrets;
 
-  String _userKey(ChessPlatform p) => 'chessx.${p.id}.username';
-  String _passKey(ChessPlatform p) => 'chessx.${p.id}.password';
+  String _userKey(ChessPlatform p) => '${p.id}.username';
+  String _passKey(ChessPlatform p) => '${p.id}.password';
 
-  Future<void> save(ChessPlatform platform, StoredCredentials creds) async {
-    try {
-      await _storage.write(key: _userKey(platform), value: creds.username);
-      await _storage.write(key: _passKey(platform), value: creds.password);
-    } catch (e) {
-      debugPrint('CredentialStore.save failed: $e');
-      rethrow;
-    }
-  }
+  Future<void> save(ChessPlatform platform, StoredCredentials creds) =>
+      _secrets.writeAll({
+        _userKey(platform): creds.username,
+        _passKey(platform): creds.password,
+      });
 
   Future<StoredCredentials?> load(ChessPlatform platform) async {
-    try {
-      final user = await _storage.read(key: _userKey(platform));
-      final pass = await _storage.read(key: _passKey(platform));
-      if (user == null || pass == null || user.isEmpty || pass.isEmpty) {
-        return null;
-      }
-      return StoredCredentials(username: user, password: pass);
-    } catch (e) {
-      debugPrint('CredentialStore.load failed: $e');
-      return null;
-    }
+    final user = await _secrets.read(_userKey(platform));
+    final pass = await _secrets.read(_passKey(platform));
+    if (user == null || pass == null) return null;
+    return StoredCredentials(username: user, password: pass);
   }
 
   Future<void> clear(ChessPlatform platform) async {
     try {
-      await _storage.delete(key: _userKey(platform));
-      await _storage.delete(key: _passKey(platform));
-    } catch (e) {
-      debugPrint('CredentialStore.clear failed: $e');
-    }
+      await _secrets.writeAll({
+        _userKey(platform): null,
+        _passKey(platform): null,
+      });
+    } catch (_) {}
   }
 }

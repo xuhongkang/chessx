@@ -4,8 +4,9 @@ import 'package:chessx/engine/practice_difficulty.dart';
 abstract class ChessEngine {
   Future<void> start();
 
-  /// Apply a practice difficulty (UCI Elo and/or Skill Level).
-  Future<void> setDifficulty(PracticeDifficulty difficulty);
+  /// Apply a practice difficulty (UCI Elo and/or Skill Level). [elo]
+  /// overrides the difficulty's own rating where the engine supports it.
+  Future<void> setDifficulty(PracticeDifficulty difficulty, {int? elo});
 
   /// Returns a UCI move like `e7e5` or `e7e8q`.
   Future<String> bestMove({

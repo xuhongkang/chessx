@@ -1,5 +1,6 @@
 import 'package:chessx/coach/coach_cast.dart';
-import 'package:chessx/objectives/models.dart';
+import 'package:chessx/objectives/objective_defs.dart';
+import 'package:chessx/ui/widgets/tag_chip.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -19,22 +20,34 @@ void main() {
     }
   });
 
-  test('coaches bring different calls, and every call gets used', () {
-    final sets = {for (final c in CoachId.values) c: c.calls.toSet()};
+  test('each coach trains two or three objectives, a set no one else has', () {
+    final sets = {for (final c in CoachId.values) c: c.objectives.toSet()};
     for (final a in CoachId.values) {
-      expect(sets[a]!.length, greaterThanOrEqualTo(4), reason: a.name);
+      expect(a.objectives.length, inInclusiveRange(2, 3), reason: a.name);
+      expect(sets[a]!.length, a.objectives.length, reason: '${a.name} dupes');
       for (final b in CoachId.values) {
         if (a.index >= b.index) continue;
         expect(
           sets[a]!.containsAll(sets[b]!) && sets[b]!.containsAll(sets[a]!),
           isFalse,
-          reason: '${a.name} and ${b.name} bring the same calls',
+          reason: '${a.name} and ${b.name} train the same objectives',
         );
       }
     }
-    for (final q in QuestId.values) {
-      final users = CoachId.values.where((c) => c.calls.contains(q)).length;
-      expect(users, inInclusiveRange(2, 6), reason: q.name);
+    for (final c in Objective.values) {
+      final users = CoachId.values.where((x) => x.objectives.contains(c));
+      expect(users.length, inInclusiveRange(2, 4), reason: c.name);
+    }
+  });
+
+  test('coaches show their objectives as tags, with no move-count goals', () {
+    for (final c in CoachId.values) {
+      for (final o in c.objectives) {
+        expect(o.chip, isNot(contains('TASK')), reason: o.chip);
+        expect(o.chip, isNot(matches(RegExp(r'\d'))), reason: o.chip);
+      }
+      final colors = {for (final o in c.objectives) objectiveAccent(o)};
+      expect(colors.length, c.objectives.length, reason: '${c.name} colors');
     }
   });
 }

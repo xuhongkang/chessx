@@ -50,6 +50,14 @@ enum FeedbackIntent {
   gradeBrilliant,
   gradeBlunder,
 
+  /// The accuracy letter moved: up or down by one step, two, or three+.
+  accuracyUp1,
+  accuracyUp2,
+  accuracyUp3,
+  accuracyDown1,
+  accuracyDown2,
+  accuracyDown3,
+
   /// An objective ticked off during play.
   objectiveDone,
 

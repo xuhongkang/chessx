@@ -52,3 +52,25 @@ third_party/stockfish/stockfish_*
 macos/Runner/Resources/stockfish
 windows/runner/resources/stockfish.exe
 linux/bundle_engines/stockfish
+
+# Local macOS signing identity (tool/macos_signing.sh)
+macos/Runner/Configs/Signing.local.xcconfig
+
+# Plugin registrants, rewritten by `flutter pub get`
+macos/Flutter/GeneratedPluginRegistrant.swift
+linux/flutter/generated_plugin_registrant.*
+linux/flutter/generated_plugins.cmake
+windows/flutter/generated_plugin_registrant.*
+windows/flutter/generated_plugins.cmake
+
+# Secrets and signing material
+.env
+.env.*
+*.p12
+*.pem
+*.key
+*.keystore
+*.jks
+*.mobileprovision
+key.properties
+_site/

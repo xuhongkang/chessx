@@ -1,5 +1,5 @@
 name: chessx
-description: Cross-platform chess client with bespoke board and DOM automation for Lichess and Chess.com.
+description: Cross-platform chess study client with a pixel board, objectives and an opening book for Lichess and Chess.com.
 publish_to: 'none'
 version: 1.0.0+1
 

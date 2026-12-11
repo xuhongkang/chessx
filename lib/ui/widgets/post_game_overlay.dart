@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:chessx/coach/coach_cast.dart';
 import 'package:chessx/coach/coach_director.dart';
 import 'package:chessx/game/game_session.dart';
-import 'package:chessx/objectives/models.dart';
+import 'package:chessx/objectives/objective_defs.dart';
 import 'package:chessx/ui/arcade/px_button.dart';
 import 'package:chessx/ui/arcade/px_dialog.dart';
 import 'package:chessx/ui/arcade/px_pressable.dart';
@@ -18,7 +18,7 @@ import 'package:chessx/ui/theme/app_colors.dart';
 import 'package:chessx/ui/theme/app_motion.dart';
 import 'package:chessx/ui/theme/app_type.dart';
 import 'package:chessx/ui/widgets/coach_panel.dart';
-import 'package:chessx/ui/widgets/relics.dart';
+import 'package:chessx/ui/widgets/tag_chip.dart';
 
 /// Results screen over the final position.
 class PostGameOverlay extends StatelessWidget {
@@ -49,9 +49,6 @@ class PostGameOverlay extends StatelessWidget {
     final objs = session.objectives;
     final snap = objs.materialSnapshot(session.chess, white);
     final moves = (session.sanMoves.length + 1) ~/ 2;
-    final earned = objs.quests.values
-        .where((q) => q.status == QuestStatus.answered)
-        .length;
     final line = objs.lastBookLine;
     final me = white ? 'w' : 'b';
     final them = white ? 'b' : 'w';
@@ -143,8 +140,8 @@ class PostGameOverlay extends StatelessWidget {
                             ),
                             const SizedBox(width: 8),
                             _Stat(
-                              label: 'CALLS',
-                              value: '$earned/${objs.callSet.length}',
+                              label: 'TASKS',
+                              value: '${objs.tasksDone}',
                               color: AppColors.accent,
                             ),
                           ],
@@ -196,18 +193,10 @@ class PostGameOverlay extends StatelessWidget {
                       spacing: 10,
                       runSpacing: 10,
                       children: [
-                        for (final (i, id) in objs.callSet.indexed) ...[
-                          Tooltip(
-                                message: _relicTip(objs.quests[id], id),
-                                child: PxSprite(
-                                  relics[id]!.sprite,
-                                  size: 48,
-                                  tint:
-                                      objs.quests[id]?.status ==
-                                          QuestStatus.answered
-                                      ? null
-                                      : AppColors.surfaceElevated,
-                                ),
+                        for (final (i, c) in objs.trained.indexed)
+                          _ObjectiveTally(
+                                objective: c,
+                                done: objs.stateOf(c).done,
                               )
                               .animate()
                               .fadeIn(
@@ -220,7 +209,6 @@ class PostGameOverlay extends StatelessWidget {
                                 delay: (300 + 80 * i).ms,
                                 duration: AppMotion.normal,
                               ),
-                        ],
                       ],
                     ),
                     const SizedBox(height: 20),
@@ -291,13 +279,35 @@ class PostGameOverlay extends StatelessWidget {
       ),
     ).animate().fadeIn(duration: AppMotion.normal);
   }
+}
 
-  static String _relicTip(QuestState? q, QuestId id) {
-    final spec = relics[id]!;
-    return q?.status == QuestStatus.answered
-        ? spec.name
-        : '${spec.name} (not made)';
-  }
+/// One objective's sprite and the tasks finished for it this game.
+class _ObjectiveTally extends StatelessWidget {
+  const _ObjectiveTally({required this.objective, required this.done});
+
+  final Objective objective;
+  final int done;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: '${objective.label}: $done ${done == 1 ? 'task' : 'tasks'} done',
+    child: Column(
+      key: ValueKey('post-game-objective-${objective.name}'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        PxSprite(
+          objectiveSprite(objective),
+          size: 40,
+          tint: done > 0 ? null : AppColors.surfaceElevated,
+        ),
+        const SizedBox(height: 4),
+        TagChip(
+          '${objective.chip} $done',
+          color: done > 0 ? objectiveAccent(objective) : null,
+        ),
+      ],
+    ),
+  );
 }
 
 /// The coach's last word on the game, plus the takeaway it is based on.

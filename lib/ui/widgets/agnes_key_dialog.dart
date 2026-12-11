@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:chessx/ui/arcade/px_loader.dart';
+
 import 'package:chessx/coach/agnes_client.dart';
 import 'package:chessx/coach/agnes_key_store.dart';
 import 'package:chessx/ui/arcade/px_button.dart';
@@ -164,6 +166,10 @@ class _AgnesKeyDialogState extends State<_AgnesKeyDialog> {
             autofocus: true,
             onSubmitted: (_) => _save(),
           ),
+          if (_checking) ...[
+            const SizedBox(height: 10),
+            const PxLoader(label: 'Checking the key', block: 6),
+          ],
           if (_error != null) ...[
             const SizedBox(height: 6),
             Text(

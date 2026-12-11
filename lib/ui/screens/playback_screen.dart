@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:chess/chess.dart' as ch;
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:chessx/board/piece_tracker.dart';
 import 'package:chessx/coach/coach_cast.dart';
 import 'package:chessx/history/famous_dialogue.dart';
 import 'package:chessx/history/famous_games.dart';
@@ -14,9 +16,13 @@ import 'package:chessx/tactics/move_insight.dart';
 import 'package:chessx/ui/arcade/px_button.dart';
 import 'package:chessx/ui/arcade/px_controls.dart';
 import 'package:chessx/ui/arcade/px_icons.dart';
+import 'package:chessx/ui/arcade/px_loader.dart';
 import 'package:chessx/ui/arcade/px_panel.dart';
 import 'package:chessx/ui/arcade/px_scaffold.dart';
 import 'package:chessx/ui/arcade/px_tokens.dart';
+import 'package:chessx/ui/feedback/feedback_intent.dart';
+import 'package:chessx/ui/feedback/feedback_system.dart';
+import 'package:chessx/ui/feedback/game_feedback_watcher.dart';
 import 'package:chessx/ui/theme/app_colors.dart';
 import 'package:chessx/ui/theme/app_type.dart';
 import 'package:chessx/ui/widgets/coach_panel.dart';
@@ -44,7 +50,11 @@ class PlaybackScreen extends StatefulWidget {
     this.id,
     this.famous,
     this.history,
+    this.emit,
   });
+
+  /// Where step sounds go; defaults to [FeedbackSystem.instance].
+  final void Function(FeedbackIntent)? emit;
 
   /// A shared link (or PGN) to open straight away.
   final String? link;
@@ -87,13 +97,16 @@ class _PlaybackScreenState extends State<PlaybackScreen> {
     _history.addListener(_onHistory);
     _openFromRoute();
     if (!FamousDialogue.instance.loaded) {
+      _dialogueLoading = true;
       unawaited(
-        FamousDialogue.instance.load().then((_) {
-          if (mounted) setState(() {});
+        FamousDialogue.instance.load().whenComplete(() {
+          if (mounted) setState(() => _dialogueLoading = false);
         }),
       );
     }
   }
+
+  bool _dialogueLoading = false;
 
   @override
   void didUpdateWidget(PlaybackScreen old) {
@@ -180,7 +193,32 @@ class _PlaybackScreenState extends State<PlaybackScreen> {
 
   void _go(int ply) {
     if (_positions.isEmpty) return;
-    setState(() => _ply = ply.clamp(0, _positions.length - 1));
+    final next = ply.clamp(0, _positions.length - 1);
+    if (next == _ply) return;
+    _playStep(_ply, next);
+    setState(() => _ply = next);
+  }
+
+  /// One step plays that move's sound, as in live play (a step back plays
+  /// the move being taken back); a jump plays a plain move.
+  void _playStep(int from, int to) {
+    final game = _game;
+    if (game == null) return;
+    final emit = widget.emit ?? FeedbackSystem.instance.emit;
+    if ((to - from).abs() != 1) {
+      emit(FeedbackIntent.move);
+      return;
+    }
+    final i = to > from ? from : to;
+    final before = ch.Chess();
+    if (!before.load(_positions[i])) return;
+    emit(moveSound(boardPlacement(before), game.uci[i]));
+    if (to > from) {
+      final after = ch.Chess();
+      if (after.load(_positions[to]) && after.in_check && !after.in_checkmate) {
+        emit(FeedbackIntent.check);
+      }
+    }
   }
 
   void _togglePlay() {
@@ -325,6 +363,9 @@ class _PlaybackScreenState extends State<PlaybackScreen> {
 
   Widget _historyList() {
     final games = _history.games;
+    if (games.isEmpty && !_history.loaded) {
+      return const PxLoader(label: 'Loading your games');
+    }
     if (games.isEmpty) {
       return Text(
         'Games you finish in ChessX land here, along with games people '
@@ -435,11 +476,14 @@ class _PlaybackScreenState extends State<PlaybackScreen> {
     final game = _game;
     if (game == null) return const SizedBox.shrink();
     final last = _ply == 0 ? null : game.uci[_ply - 1];
+    final (grade, tactic) = _marksAt(game, _ply);
     final board = MiniBoard(
       key: const ValueKey('playback-board'),
       fen: _positions[_ply],
       lastMove: last,
       flipped: _flipped,
+      grade: grade,
+      tactic: tactic,
     );
     final controls = _controls();
     final coach = _coachPanel(game);
@@ -486,6 +530,17 @@ class _PlaybackScreenState extends State<PlaybackScreen> {
           ],
         );
       },
+    );
+  }
+
+  /// The stored grade and tactic of the move that reached [ply]; nothing
+  /// for games saved without them, or when grades are switched off.
+  (MoveGrade?, TacticKind?) _marksAt(GameRecord game, int ply) {
+    if (ply == 0 || !AppSettings.instance.moveGrades) return (null, null);
+    final i = ply - 1;
+    return (
+      i < game.grades.length ? game.grades[i] : null,
+      i < game.tactics.length ? game.tactics[i] : null,
     );
   }
 
@@ -699,6 +754,15 @@ class _PlaybackScreenState extends State<PlaybackScreen> {
     final famous = _famous;
     if (lines.isEmpty && famous == null) return null;
     if (coach == null && opp == null) return null;
+    if (famous != null && _dialogueLoading) {
+      final accent = coach?.accent ?? AppColors.accent;
+      return PxPanel(
+        key: const ValueKey('playback-coach'),
+        title: 'Coach',
+        accent: accent,
+        child: PxLoader(label: 'Loading commentary', accent: accent),
+      );
+    }
     final said = lines.where((l) => l.ply <= _ply).lastOrNull;
     final byOpponent = said?.speaker == Speaker.opponent && opp != null;
     final accent = byOpponent

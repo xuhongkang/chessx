@@ -24,14 +24,13 @@ import 'package:chessx/ui/settings/app_settings.dart';
 import 'package:chessx/ui/theme/app_colors.dart';
 import 'package:chessx/ui/theme/app_type.dart';
 import 'package:chessx/ui/widgets/coach_panel.dart';
+import 'package:chessx/ui/widgets/objective_cards.dart';
 import 'package:chessx/ui/widgets/chess_clock.dart';
 import 'package:chessx/ui/widgets/material_strip.dart';
 import 'package:chessx/ui/widgets/move_ticker.dart';
 import 'package:chessx/ui/widgets/opponent_widgets.dart';
 import 'package:chessx/ui/widgets/opening_cards_panel.dart';
 import 'package:chessx/ui/widgets/post_game_overlay.dart';
-import 'package:chessx/ui/widgets/quest_popup.dart';
-import 'package:chessx/ui/widgets/relics.dart';
 import 'package:chessx/ui/widgets/searching_overlay.dart';
 import 'package:chessx/ui/widgets/settings_dialog.dart';
 
@@ -59,18 +58,7 @@ class _GameScreenState extends ConsumerState<GameScreen> {
   final _keys = FocusNode(debugLabel: 'game-keys');
 
   @override
-  void initState() {
-    super.initState();
-    AppSettings.instance.addListener(_syncSettings);
-  }
-
-  void _syncSettings() {
-    _bound?.objectives.autoOpen = AppSettings.instance.autoOpenDecisions;
-  }
-
-  @override
   void dispose() {
-    AppSettings.instance.removeListener(_syncSettings);
     _watcher?.dispose();
     _disarm?.cancel();
     _keys.dispose();
@@ -82,7 +70,6 @@ class _GameScreenState extends ConsumerState<GameScreen> {
     _watcher?.dispose();
     _bound = session;
     _watcher = GameFeedbackWatcher(session);
-    _syncSettings();
   }
 
   void _openSettings(GameSession session) {
@@ -201,7 +188,6 @@ class _GameScreenState extends ConsumerState<GameScreen> {
                           );
                   },
                 ),
-                if (!over) QuestPopupHost(session: session),
                 if (over && !_reviewing)
                   Positioned.fill(
                     child: PostGameOverlay(
@@ -475,11 +461,6 @@ class _WideLayout extends StatelessWidget {
             const SizedBox(height: 8),
             MaterialStrip(session: session),
             const SizedBox(height: 8),
-            PxBox(
-              padding: const EdgeInsets.all(10),
-              child: RelicShelf(session: session),
-            ),
-            const SizedBox(height: 8),
           ];
           return Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -494,7 +475,6 @@ class _WideLayout extends StatelessWidget {
                     children: [
                       ...status,
                       Expanded(child: _ObjectivesBox(session: session)),
-                      _CoachSlot(session: session),
                       const SizedBox(height: 8),
                       _clock(session, practice, top: false),
                     ],
@@ -506,6 +486,7 @@ class _WideLayout extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      _CoachSlot(session: session, top: true),
                       Expanded(flex: 3, child: _BookBox(session: session)),
                       const SizedBox(height: 8),
                       Expanded(flex: 2, child: _ticker()),
@@ -541,6 +522,9 @@ class _WideLayout extends StatelessWidget {
   }
 }
 
+/// Objectives and book boxes: their lists bring their own inner padding.
+const _panelPad = EdgeInsets.all(6);
+
 class _ObjectivesBox extends StatelessWidget {
   const _ObjectivesBox({required this.session});
   final GameSession session;
@@ -548,21 +532,31 @@ class _ObjectivesBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) => PxBox(
     edge: AppColors.accentGreen,
+    padding: _panelPad,
     child: GoalsPanel(session: session),
   );
 }
 
 class _CoachSlot extends StatelessWidget {
-  const _CoachSlot({required this.session, this.compact = false});
+  const _CoachSlot({
+    required this.session,
+    this.compact = false,
+    this.top = false,
+  });
   final GameSession session;
   final bool compact;
+
+  /// First in its column: the gap goes below instead of above.
+  final bool top;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: session.coach,
     builder: (context, _) => session.coach.active
         ? Padding(
-            padding: const EdgeInsets.only(top: 8),
+            padding: top
+                ? const EdgeInsets.only(bottom: 8)
+                : const EdgeInsets.only(top: 8),
             child: CoachPanel(
               coach: session.coach,
               compact: compact,
@@ -637,11 +631,12 @@ class _BookBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => PxBox(
+    padding: _panelPad,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const Padding(
-          padding: EdgeInsets.fromLTRB(12, 10, 12, 0),
+          padding: EdgeInsets.fromLTRB(8, 8, 8, 0),
           child: PxHeader('Book moves', accent: AppColors.accent),
         ),
         Expanded(child: BookPanel(session: session)),
@@ -665,7 +660,6 @@ class _NarrowLayout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final waiting = session.objectives.revisitQuests.length;
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
       child: Column(
@@ -679,17 +673,21 @@ class _NarrowLayout extends StatelessWidget {
           _clock(session, practice, top: false, compact: true),
           const SizedBox(height: 8),
           MaterialStrip(session: session),
-          _CoachSlot(session: session, compact: true),
+          if (session.objectives.dueCheck case final due?) ...[
+            const SizedBox(height: 8),
+            QuickCheckBar(session: session, objective: due),
+          ] else
+            _CoachSlot(session: session, compact: true),
           const SizedBox(height: 8),
           PxTabs(
             labels: const ['GOALS', 'BOOK', 'MOVES'],
             index: tab,
-            badges: {0: waiting},
             onChanged: onTab,
           ),
           Expanded(
             flex: 3,
             child: PxBox(
+              padding: _panelPad,
               child: switch (tab) {
                 1 => BookPanel(session: session),
                 2 => MoveTicker(
@@ -701,7 +699,7 @@ class _NarrowLayout extends StatelessWidget {
                 _ => GoalsPanel(
                   session: session,
                   compact: true,
-                  showRelics: true,
+                  showCheck: false,
                 ),
               },
             ),

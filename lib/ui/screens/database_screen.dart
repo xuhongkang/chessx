@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:chessx/ui/arcade/px_loader.dart';
+
 import 'package:chessx/board/board_arrow.dart';
 import 'package:chessx/board/board_lines.dart';
 import 'package:chessx/coach/coach_cast.dart';
@@ -11,7 +13,8 @@ import 'package:chessx/history/famous_games.dart';
 import 'package:chessx/keywords/keyword_definition.dart';
 import 'package:chessx/keywords/keyword_registry.dart';
 import 'package:chessx/objectives/models.dart';
-import 'package:chessx/objectives/quest_catalog.dart';
+import 'package:chessx/objectives/objective_defs.dart';
+import 'package:chessx/objectives/objectives_controller.dart';
 import 'package:chessx/openings/book_stars.dart';
 import 'package:chessx/openings/opening_repository.dart';
 import 'package:chessx/tactics/move_insight.dart';
@@ -27,18 +30,16 @@ import 'package:chessx/ui/arcade/px_tokens.dart';
 import 'package:chessx/ui/theme/app_colors.dart';
 import 'package:chessx/ui/theme/app_type.dart';
 import 'package:chessx/ui/widgets/coach_panel.dart';
-import 'package:chessx/ui/widgets/decision_badges.dart';
 import 'package:chessx/ui/widgets/material_strip.dart';
 import 'package:chessx/ui/widgets/mini_board.dart';
 import 'package:chessx/ui/widgets/move_marks.dart';
 import 'package:chessx/ui/widgets/opening_cards_panel.dart';
-import 'package:chessx/ui/widgets/relics.dart';
 import 'package:chessx/ui/widgets/settings_dialog.dart';
+import 'package:chessx/ui/widgets/tag_chip.dart';
 
 enum DbSection {
   openings('Openings'),
   keywords('Keywords'),
-  decisions('Calls'),
   objectives('Objectives'),
   grades('Grades'),
   coaches('Coaches'),
@@ -49,8 +50,8 @@ enum DbSection {
   final String label;
 }
 
-/// The collection: every opening position, keyword, decision, objective,
-/// grade and coach, browsable outside a game.
+/// The collection: every opening position, keyword, objective (with its
+/// branches and tasks), grade and coach, browsable outside a game.
 class DatabaseScreen extends ConsumerStatefulWidget {
   const DatabaseScreen({super.key, this.initial = DbSection.openings});
 
@@ -84,13 +85,8 @@ class _DatabaseScreenState extends ConsumerState<DatabaseScreen> {
       DbSection.openings =>
         _ready
             ? _OpeningsSection(openings: openings)
-            : Center(
-                child: PxBlink(
-                  child: Text('LOADING...', style: AppType.display(size: 16)),
-                ),
-              ),
+            : const PxLoader(label: 'Loading openings'),
       DbSection.keywords => const _KeywordsSection(),
-      DbSection.decisions => const _DecisionsSection(),
       DbSection.objectives => const _ObjectivesSection(),
       DbSection.grades => const _GradesSection(),
       DbSection.coaches => const _CoachesSection(),
@@ -187,19 +183,14 @@ class _Wide extends StatelessWidget {
   );
 }
 
+/// Database tags use the app-wide chip.
 class _Tag extends StatelessWidget {
   const _Tag(this.text, this.color);
   final String text;
   final Color color;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-    decoration: BoxDecoration(
-      border: Border.all(color: color, width: Px.border),
-    ),
-    child: Text(text, style: AppType.mono(color: color, height: 1)),
-  );
+  Widget build(BuildContext context) => TagChip(text, color: color);
 }
 
 String _tagLabel(OpeningTag t) => t.wire.replaceAll('_', ' ').toUpperCase();
@@ -210,6 +201,16 @@ Color _tagColor(OpeningTag t) => switch (t) {
   OpeningTag.kingSafetyCritical => AppColors.danger,
   _ => AppColors.accentBlue,
 };
+
+/// Objectives as chips, all of them.
+class _ObjectiveTags extends StatelessWidget {
+  const _ObjectiveTags(this.objectives);
+  final List<Objective> objectives;
+
+  @override
+  Widget build(BuildContext context) =>
+      TagRow([for (final c in objectives) objectiveChip(c)], wrap: true);
+}
 
 TextStyle get _body => AppType.bodyPrimary(size: AppType.minBody, height: 1.25);
 TextStyle get _dim =>
@@ -597,7 +598,7 @@ class _KeywordsSectionState extends State<_KeywordsSection> {
     final list = <Widget>[
       Text(
         'Hover a keyword to preview it on the board. In games, these words '
-        'glow inside objectives and calls.',
+        'glow inside objective tasks.',
         style: _dim,
       ),
       const SizedBox(height: 8),
@@ -622,143 +623,125 @@ class _KeywordsSectionState extends State<_KeywordsSection> {
   }
 }
 
-// --------------------------------------------------------------- decisions
+// ---------------------------------------------------------------- objectives
 
-String _fadesWhen(QuestId id) => switch (id) {
-  QuestId.chooseStance ||
-  QuestId.openOrClosed => 'Fades if still undecided when the endgame arrives.',
-  QuestId.strategicSquares =>
-    'Fades when no outposts or open files are left, or in the endgame.',
-  QuestId.trapAwareness => 'Fades once the trap line is off the board.',
-  QuestId.kingHome =>
-    'Fades once you can no longer castle, or past the '
-        'opening.',
-  QuestId.pawnBreak => 'Fades once the center unlocks, or in the endgame.',
-  QuestId.pieceToFix =>
-    'Fades once none of your knights or bishops is stuck, or in the endgame.',
-  QuestId.rookPlan => 'Fades once your rooks are gone.',
-  QuestId.endgamePlan => 'Only comes up in the endgame, so it never fades.',
-};
-
-String? _checkedBy(QuestId id) => switch (id) {
-  QuestId.chooseStance =>
-    'Challenged when pieces line up on the king you were not watching.',
-  QuestId.openOrClosed =>
-    'Challenged when the pawns open or lock up differently from your call.',
-  QuestId.strategicSquares =>
-    'Challenged when your square can be hit by pawns or your file closes. '
-        'Played out once a piece gets there.',
-  QuestId.trapAwareness => null,
-  QuestId.kingHome =>
-    'Challenged when you lose the right to castle that way, the file opens '
-        'on a central king, or enemy pieces mass on your castled side.',
-  QuestId.pawnBreak =>
-    'Challenged when the center unlocks or your pawns on that side can no '
-        'longer move. Played out once the break opens a file.',
-  QuestId.pieceToFix =>
-    'Played out once the piece reaches three more squares or is traded. '
-        'Challenged if it is still stuck five moves later.',
-  QuestId.rookPlan =>
-    'Played out when a rook gets there. Challenged if the files close, the '
-        'passed pawns vanish, or eight moves pass without it.',
-  QuestId.endgamePlan =>
-    'Played out when the king reaches the center, your passer nears the '
-        'last ranks, or you win the weak pawn. Challenged when their king '
-        'gets there first or the plan stalls.',
-};
-
-class _DecisionsSection extends StatelessWidget {
-  const _DecisionsSection();
+class _ObjectivesSection extends StatelessWidget {
+  const _ObjectivesSection();
 
   @override
   Widget build(BuildContext context) {
     return ListView(
+      key: const ValueKey('db-scroll'),
       children: [
         Text(
-          'Calls come up from the board, never on a timer. Nothing tells you '
-          'the right answer: the card lays out what the board says, you make '
-          'the call, and it turns into objectives. After that the board keeps '
-          'checking it. A call that still fits is holding; one the game has '
-          'moved past gets challenged, with what changed, so you can rethink '
-          'or keep it. Skip one and it waits on the shelf until the moment '
-          'passes. Each coach brings their own calls: lower-rated coaches '
-          'ask about king safety and traps, stronger ones about structure '
-          'and pawn breaks.',
+          'Objectives are directions in learning: maneuvering, defending, '
+          'converting an edge. Each is made of tasks. A game trains two or three: your '
+          'coach\'s, or a pair that fits your level without one '
+          '(${defaultObjectives.map((c) => c.label.toLowerCase()).join(' and ')} '
+          'at club level). An objective follows a branch, picked by your quick '
+          'check, a one-click read that comes back every few moves, or by '
+          'the board when you skip it. Each branch arms a few live tasks '
+          'from the position. They tick themselves off, hand over to the '
+          'next one, and re-arm if the board undoes them. After a read the '
+          'board says, neutrally, how it reads the position. Tasks are '
+          'training goals, never engine moves.',
           style: _dim,
         ),
         const SizedBox(height: 12),
-        for (final id in QuestId.values) ...[
-          _DecisionCard(id: id),
-          const SizedBox(height: 10),
+        for (final c in Objective.values) ...[
+          _ObjectiveDoc(objective: c),
+          const SizedBox(height: 12),
         ],
       ],
     );
   }
 }
 
-class _DecisionCard extends StatelessWidget {
-  const _DecisionCard({required this.id});
-  final QuestId id;
+class _ObjectiveDoc extends StatelessWidget {
+  const _ObjectiveDoc({required this.objective});
+  final Objective objective;
 
   @override
   Widget build(BuildContext context) {
-    final spec = relics[id]!;
-    final options = questCatalog[id]?.options ?? const <QuestOption>[];
+    final def = objective.def;
+    final accent = objectiveAccent(objective);
+    final coaches = [
+      for (final c in CoachId.values)
+        if (c.objectives.contains(objective)) c.title,
+    ];
+    Widget field(String label, String text) => Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: '$label  ',
+              style: AppType.label(color: accent),
+            ),
+            TextSpan(text: text, style: _dim),
+          ],
+        ),
+      ),
+    );
     return PxBox(
-      key: ValueKey('db-decision-${id.name}'),
+      key: ValueKey('db-objective-${objective.name}'),
       fill: PixelPalette.ink,
-      edge: spec.accent,
+      edge: accent,
       padding: const EdgeInsets.all(12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          PxSprite(spec.sprite, size: 48),
+          PxSprite(objectiveSprite(objective), size: 48),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                objectiveChip(objective),
+                const SizedBox(height: 4),
                 Text(
-                  spec.name.toUpperCase(),
-                  style: AppType.label(color: spec.accent),
-                ),
-                Text(
-                  id.title,
+                  objective.label,
                   style: AppType.bodyPrimary(
                     size: AppType.questTitle,
                     color: AppColors.textPrimary,
                     height: 1.1,
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(id.prompt, style: _body),
+                Text(objective.blurb, style: _body),
                 const SizedBox(height: 6),
-                Text('COMES UP  ${spec.hint}', style: _dim),
-                Text('FADES  ${_fadesWhen(id)}', style: _dim),
-                if (_checkedBy(id) case final check?)
-                  Text('CHECKED  $check', style: _dim),
-                Text(
-                  'COACHES  ${[for (final c in CoachId.values)
-                    if (c.calls.contains(id)) c.title].join(', ')}',
-                  style: _dim,
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
+                Text(objective.theory, style: _dim),
+                const SizedBox(height: 8),
+                Row(
                   children: [
-                    if (options.isEmpty)
-                      _Tag('CHOICES COME FROM THE POSITION', spec.accent)
-                    else
-                      for (final o in options)
-                        _Tag(o.label.toUpperCase(), spec.accent),
+                    Text('QUICK CHECK  ', style: AppType.label(color: accent)),
+                    Flexible(
+                      child: Text(
+                        def.check.question,
+                        style: AppType.bodyPrimary(size: AppType.body),
+                      ),
+                    ),
                   ],
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  spec.lore,
-                  style: _dim.copyWith(fontStyle: FontStyle.italic),
+                const SizedBox(height: 4),
+                TagRow([
+                  for (final o in def.check.options)
+                    TagChip(o.label, color: accent),
+                ]),
+                field('ASKED', def.check.asks),
+                field('BOARD READS', def.check.boardReads),
+                field('WAKES', def.wakes),
+                field(
+                  'COACHES',
+                  coaches.isEmpty ? 'None yet' : coaches.join(', '),
                 ),
+                const SizedBox(height: 8),
+                for (final b in def.branches)
+                  _BranchDoc(
+                    key: ValueKey('db-branch-${objective.name}-${b.id}'),
+                    objective: objective,
+                    branch: b,
+                    accent: accent,
+                  ),
               ],
             ),
           ),
@@ -768,119 +751,72 @@ class _DecisionCard extends StatelessWidget {
   }
 }
 
-// -------------------------------------------------------------- objectives
+/// One branch: the idea, then each task with why, when it arms, and when it
+/// completes.
+class _BranchDoc extends StatelessWidget {
+  const _BranchDoc({
+    super.key,
+    required this.objective,
+    required this.branch,
+    required this.accent,
+  });
 
-const _objectiveGroups = <(String, String, List<ObjectiveId>)>[
-  (
-    'Opening',
-    'Shaped by the book plan you are playing.',
-    [
-      ObjectiveId.fightForCenter,
-      ObjectiveId.developMinors,
-      ObjectiveId.castleKingSafety,
-      ObjectiveId.strikeCenter,
-      ObjectiveId.openLinesToKing,
-      ObjectiveId.holdMaterial,
-      ObjectiveId.tradeAttackers,
-      ObjectiveId.prepareBreak,
-    ],
-  ),
-  (
-    'Middlegame',
-    'Follow your stance and the pawn structure.',
-    [
-      ObjectiveId.pawnStorm,
-      ObjectiveId.respectKingSafety,
-      ObjectiveId.preferKnightsClosed,
-      ObjectiveId.openFiles,
-      ObjectiveId.controlFiles,
-      ObjectiveId.claimOutposts,
-      ObjectiveId.protectWeaknesses,
-      ObjectiveId.connectRooks,
-      ObjectiveId.liquidateWhenAhead,
-      ObjectiveId.seekStrategicAdvantage,
-      ObjectiveId.maneuverFocus,
-      ObjectiveId.punishDevelopmentLead,
-    ],
-  ),
-  (
-    'Minor pieces',
-    'Read automatically: they name the exact piece and vanish once it is '
-        'traded.',
-    [
-      ObjectiveId.tradeBadBishop,
-      ObjectiveId.keepGoodBishop,
-      ObjectiveId.rerouteKnight,
-    ],
-  ),
-  (
-    'Endgame',
-    'Kings come out, pawns run.',
-    [ObjectiveId.activateKing, ObjectiveId.pushPassedPawns],
-  ),
-  (
-    'From your calls',
-    'Made by answering a call; shown while it still applies.',
-    [
-      ObjectiveId.fightForSquares,
-      ObjectiveId.tradePieces,
-      ObjectiveId.keepPiecesOn,
-      ObjectiveId.avoidTrap,
-    ],
-  ),
-];
-
-/// Groups for the database, with anything unlisted under "Other".
-List<(String, String, List<ObjectiveId>)> objectiveGroups() {
-  final listed = {for (final g in _objectiveGroups) ...g.$3};
-  final rest = ObjectiveId.values.where((o) => !listed.contains(o)).toList();
-  return [..._objectiveGroups, if (rest.isNotEmpty) ('Other', '', rest)];
-}
-
-class _ObjectivesSection extends StatelessWidget {
-  const _ObjectivesSection();
+  final Objective objective;
+  final BranchDef branch;
+  final Color accent;
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      children: [
-        for (final (title, blurb, ids) in objectiveGroups()) ...[
-          PxHeader(title, accent: AppColors.accentGreen),
-          if (blurb.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(blurb, style: _dim),
-          ],
-          const SizedBox(height: 8),
-          for (final o in ids)
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+      decoration: BoxDecoration(
+        border: Border(
+          left: BorderSide(color: accent, width: Px.borderThick),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'BRANCH · ${branch.title.toUpperCase()}',
+            style: AppType.label(color: accent),
+          ),
+          const SizedBox(height: 2),
+          Text(branch.theory, style: _body),
+          for (final t in branch.tasks)
             Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Row(
+              key: ValueKey('db-task-${objective.name}-${branch.id}-${t.name}'),
+              padding: const EdgeInsets.only(top: 6),
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  PxSprite(
-                    badgeAssetForObjective(o) ?? 'quest_pending',
-                    size: 24,
+                  Row(
+                    children: [
+                      TagChip(
+                        t.kind == TaskKind.watch ? 'Watch' : 'Goal',
+                        color: t.kind == TaskKind.watch
+                            ? AppColors.textSecondary
+                            : accent,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(t.title, style: _body)),
+                    ],
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(o.label, style: _body),
-                        Text(o.blurb, style: _dim),
-                      ],
-                    ),
+                  Text(t.why, style: _dim),
+                  Text(
+                    'ARMS ${t.arms}  ·  '
+                    '${t.kind == TaskKind.watch ? 'ALERTS' : 'DONE'} ${t.done}',
+                    style: _dim,
                   ),
                 ],
               ),
             ),
-          const SizedBox(height: 14),
         ],
-      ],
+      ),
     );
   }
 }
-
 // ------------------------------------------------------------------ grades
 
 String _gradeRule(MoveGrade g) => switch (g) {
@@ -988,13 +924,27 @@ const _errorDemos =
     ];
 
 String _gradeRange(PositionGrade g) => switch (g) {
-  PositionGrade.aPlus => 'up 5+ pawns',
-  PositionGrade.a => 'up 2.5–5',
-  PositionGrade.b => 'up about 1–2.5',
-  PositionGrade.c => 'within a pawn',
-  PositionGrade.d => 'down about 1–2.5',
-  PositionGrade.dMinus => 'down 2.5–5',
-  PositionGrade.f => 'down 5+ or getting mated',
+  PositionGrade.sPlus => 'accuracy 97+',
+  PositionGrade.s => '92–97',
+  PositionGrade.aPlus => '86–92',
+  PositionGrade.a => '80–86',
+  PositionGrade.b => '70–80 (every game starts here)',
+  PositionGrade.c => '60–70',
+  PositionGrade.d => '50–60',
+  PositionGrade.dMinus => '40–50',
+  PositionGrade.f => 'under 40',
+};
+
+String _accuracyLabel(PositionGrade g) => switch (g) {
+  PositionGrade.sPlus => 'Flawless',
+  PositionGrade.s => 'Sharp',
+  PositionGrade.aPlus => 'Strong',
+  PositionGrade.a => 'Solid',
+  PositionGrade.b => 'Steady',
+  PositionGrade.c => 'Shaky',
+  PositionGrade.d => 'Loose',
+  PositionGrade.dMinus => 'Rough',
+  PositionGrade.f => 'Collapsing',
 };
 
 class _GradesSection extends StatelessWidget {
@@ -1036,6 +986,7 @@ class _GradesSection extends StatelessWidget {
           children: [
             for (final k in TacticKind.values)
               SizedBox(
+                key: ValueKey('db-tactic-${k.name}'),
                 width: 200,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1078,7 +1029,7 @@ class _GradesSection extends StatelessWidget {
           children: [
             for (final e in _errorDemos)
               SizedBox(
-                width: 200,
+                width: 216,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1096,11 +1047,16 @@ class _GradesSection extends StatelessWidget {
                       children: [
                         GradeCoin(e.grade, size: 16),
                         const SizedBox(width: 6),
-                        Text(
-                          e.grade.label.toUpperCase(),
-                          style: AppType.display(
-                            size: 12,
-                            color: gradeColor(e.grade),
+                        Flexible(
+                          child: Text(
+                            e.grade.label.toUpperCase(),
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.clip,
+                            style: AppType.display(
+                              size: 12,
+                              color: gradeColor(e.grade),
+                            ),
                           ),
                         ),
                       ],
@@ -1113,12 +1069,16 @@ class _GradesSection extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 16),
-        const PxHeader('Position grade', accent: AppColors.accentBlue),
+        const PxHeader('Accuracy letter', accent: AppColors.accentBlue),
         const SizedBox(height: 6),
         Text(
-          'The letter next to the material bar. A quick read of material, '
-          'pawns, king safety and loose pieces — not an engine, so it is '
-          'cheap enough to run in every game.',
+          'The letter next to the material bar is your running accuracy. '
+          'Each move is scored by the winning chances it gave up compared '
+          'with the best move — a pawn matters more in a level game than in '
+          'one already won. It blends your recent form, which bounces back '
+          'within a few good moves, with the whole game, which remembers a '
+          'real blunder. Book moves and forced moves are not scored. Online, '
+          'it shows after the game unless you turn it on in Settings.',
           style: _dim,
         ),
         const SizedBox(height: 8),
@@ -1138,7 +1098,10 @@ class _GradesSection extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 10),
-                SizedBox(width: 130, child: Text(g.label, style: _body)),
+                SizedBox(
+                  width: 130,
+                  child: Text(_accuracyLabel(g), style: _body),
+                ),
                 Expanded(child: Text(_gradeRange(g), style: _dim)),
               ],
             ),
@@ -1158,8 +1121,10 @@ class _CoachesSection extends StatelessWidget {
     return ListView(
       children: [
         Text(
-          'Pick a coach in the lobby. They chat a dozen times a game at most '
-          'and bring two challenges. You can hide them any time.',
+          'Pick a coach in the lobby by the objectives they train: two or '
+          'three directions in learning, a mix no other coach shares. Their '
+          'objectives are yours for the game. They chat a dozen times a game '
+          'at most, and you can hide them any time.',
           style: _dim,
         ),
         const SizedBox(height: 12),
@@ -1181,23 +1146,23 @@ class _CoachesSection extends StatelessWidget {
                         c.title.toUpperCase(),
                         style: AppType.label(color: c.accent),
                       ),
-                      Text('${c.role} · ${c.eloLabel}', style: _dim),
+                      Text(c.role, style: _dim),
+                      const SizedBox(height: 4),
+                      _ObjectiveTags(c.objectives),
                       const SizedBox(height: 4),
                       Text(c.blurb, style: _body),
+                      const SizedBox(height: 4),
+                      Text(
+                        'QUICK CHECKS  ${c.objectives.map((t) => t.def.check.question).join(' · ')}',
+                        key: ValueKey('db-coach-checks-${c.name}'),
+                        style: _dim,
+                      ),
                       const SizedBox(height: 4),
                       Text(
                         '“${c.lines(CoachCue.start).first}”',
                         style: _dim.copyWith(fontStyle: FontStyle.italic),
                       ),
                       const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final ch in c.challenges)
-                            _Tag(ch.label.toUpperCase(), c.accent),
-                        ],
-                      ),
                     ],
                   ),
                 ),
@@ -1222,9 +1187,20 @@ class _FamousSection extends StatefulWidget {
 
 class _FamousSectionState extends State<_FamousSection> {
   FamousEra? _era;
+  late final Future<void> _ready = warmFamousGames();
 
   @override
   Widget build(BuildContext context) {
+    return FutureBuilder<void>(
+      future: _ready,
+      builder: (context, snap) =>
+          snap.connectionState == ConnectionState.done || famousGamesReady
+          ? _list(context)
+          : const PxLoader(label: 'Loading famous games'),
+    );
+  }
+
+  Widget _list(BuildContext context) {
     return ListView(
       key: const ValueKey('db-scroll'),
       children: [
@@ -1270,7 +1246,7 @@ class _FamousSectionState extends State<_FamousSection> {
                 SizedBox(
                   width: 120,
                   child: MiniBoard(
-                    fen: f.record.positions().last,
+                    fen: f.finalFen,
                     lastMove: f.record.uci.last,
                     flipped: f.result == '0-1',
                   ),
@@ -1325,53 +1301,176 @@ class _FamousSectionState extends State<_FamousSection> {
 
 // -------------------------------------------------------------------- tips
 
-const _tips = [
-  'Hover any glowing keyword to see it on the board.',
-  'Hover a book move to preview the plan it leads to.',
-  'Star a book move to pin it to the top of the list, every game.',
-  'Skipped a call? It waits on the shelf until it stops mattering — then '
-      'it fades.',
-  'Objectives tick themselves off from the board. You never have to mark '
-      'them.',
-  'The letter grade is a quick read, not an engine. Trust your eyes first.',
-  'Ahead in material? Liquidate: trade pieces, not pawns, until the '
-      'win is simple. Behind? Keep pieces on and make threats.',
-  'Five moves into a plan with a piece still stuck? Fix that piece first.',
-  'Rooks belong on open files, the 7th rank, or behind passed pawns.',
-  'Before every move: checks, captures, threats — for both sides.',
-  'A bishop stuck behind its own pawns is a bad bishop. Trade it or free '
-      'it.',
-  'A knight on the rim is dim. Bring it toward the center.',
-  'Press M anywhere to mute.',
-  'Turn grades, the position letter, or auto-opening calls off in '
-      'Settings.',
+/// Tips in themed groups: (title, sprite, accent, tips).
+const _tipGroups = <(String, String, Color, List<String>)>[
+  (
+    'Before every move',
+    'obj_warning',
+    PixelPalette.red,
+    [
+      'Checks, captures, threats: for both sides, every move.',
+      'Count your loose pieces. A piece with no defender is a target.',
+      'Ask what their last move changed: what it hits, what it stopped '
+          'guarding.',
+    ],
+  ),
+  (
+    'Objectives & quick checks',
+    'obj_route',
+    PixelPalette.green,
+    [
+      'A quick check is one click. Skip it and the objective follows the '
+          'board\'s own read until you answer.',
+      'Tasks tick themselves off from the board and re-arm if the position '
+          'undoes them. You never mark them.',
+      'Tap the little replay arrow on an objective card to read the '
+          'position again.',
+    ],
+  ),
+  (
+    'Plans that work',
+    'obj_sword',
+    AppColors.accentHot,
+    [
+      'Open position: bishops and open files. Closed: knights, outposts and '
+          'pawn breaks.',
+      'Defending is prophylaxis: ask what they want, then cover that square.',
+      'Five moves into a plan with a piece still stuck? Fix that piece '
+          'first.',
+    ],
+  ),
+  (
+    'Pieces & pawns',
+    'obj_pawns',
+    AppColors.accent,
+    [
+      'A bishop stuck behind its own pawns is a bad bishop. Trade it or free '
+          'it.',
+      'A knight on the rim is dim. Bring it toward the center.',
+      'Rooks belong on open files, the 7th rank, or behind passed pawns.',
+    ],
+  ),
+  (
+    'Converting',
+    'relic_scales',
+    AppColors.accentBlue,
+    [
+      'Ahead? Kill counterplay first, then trade pieces, not pawns.',
+      'Behind? Keep pieces on, make threats, look for opposite-colored '
+          'bishops.',
+    ],
+  ),
+  (
+    'Using the app',
+    'mark_book',
+    PixelPalette.mist,
+    [
+      'Hover any glowing keyword to see it on the board.',
+      'Hover a book move to preview the plan it leads to; star it to pin it '
+          'to the top.',
+      'The letter grade is a quick read, not an engine. Trust your eyes '
+          'first.',
+      'In Playback, your saved games replay with their move grades, '
+          'tactics and coach lines, and every step plays its move sound.',
+      'M mutes, N toggles music. Grades, the letter and quick checks can be '
+          'turned off in Settings.',
+    ],
+  ),
 ];
 
+/// Tips as themed cards, two columns when there is room.
 class _TipsSection extends StatelessWidget {
   const _TipsSection();
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
+    return LayoutBuilder(
+      builder: (context, c) {
+        const gap = 12.0;
+        final cols = c.maxWidth >= 760 ? 2 : 1;
+        final width = (c.maxWidth - gap * (cols - 1)) / cols;
+        return SingleChildScrollView(
+          key: const ValueKey('db-scroll'),
+          child: Wrap(
+            spacing: gap,
+            runSpacing: gap,
+            children: [
+              for (final (title, sprite, accent, tips) in _tipGroups)
+                SizedBox(
+                  width: width,
+                  child: _TipCard(
+                    title: title,
+                    sprite: sprite,
+                    accent: accent,
+                    tips: tips,
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _TipCard extends StatelessWidget {
+  const _TipCard({
+    required this.title,
+    required this.sprite,
+    required this.accent,
+    required this.tips,
+  });
+
+  final String title;
+  final String sprite;
+  final Color accent;
+  final List<String> tips;
+
+  @override
+  Widget build(BuildContext context) => PxBox(
+    key: ValueKey('db-tips-$title'),
+    fill: PixelPalette.ink,
+    edge: accent,
+    padding: const EdgeInsets.all(12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final (i, t) in _tips.indexed)
+        Row(
+          children: [
+            PxSprite(sprite, size: 32),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                title.toUpperCase(),
+                style: AppType.label(color: accent),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        for (final t in tips)
           Padding(
-            padding: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.only(top: 6),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SizedBox(
-                  width: 32,
+                Padding(
+                  padding: const EdgeInsets.only(top: 6, right: 10),
+                  child: Container(width: 6, height: 6, color: accent),
+                ),
+                Expanded(
                   child: Text(
-                    '${i + 1}'.padLeft(2, '0'),
-                    style: AppType.display(size: 12, color: AppColors.accent),
+                    t,
+                    style: AppType.bodyPrimary(
+                      size: AppType.minBody,
+                      height: 1.35,
+                    ),
                   ),
                 ),
-                Expanded(child: Text(t, style: _body)),
               ],
             ),
           ),
       ],
-    );
-  }
+    ),
+  );
 }

@@ -173,6 +173,7 @@ enum PxIcons {
     '.##.....',
     '.#......',
   ]),
+
   /// Arrow into a tray — check / install update.
   download([
     '...##...',

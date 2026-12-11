@@ -80,13 +80,13 @@ class _SettingsBody extends StatefulWidget {
 }
 
 class _SettingsBodyState extends State<_SettingsBody> {
-  bool get _decisions =>
-      widget.objectives?.questsEnabled ?? widget.store.questsEnabled;
+  bool get _checks =>
+      widget.objectives?.checksEnabled ?? widget.store.questsEnabled;
 
-  void _setDecisions(bool v) {
+  void _setChecks(bool v) {
     final live = widget.objectives;
     if (live != null) {
-      live.questsEnabled = v;
+      live.checksEnabled = v;
     } else {
       widget.store.questsEnabled = v;
       widget.store.save();
@@ -182,25 +182,27 @@ class _SettingsBodyState extends State<_SettingsBody> {
               onChanged: (v) => app.update(moveGrades: v),
             ),
             PxToggle(
-              label: 'Position grade',
-              caption: 'A+ to F letter next to the material bar',
+              label: 'Accuracy letter',
+              caption: 'S+ to F running accuracy by the material bar',
               value: app.positionGrade,
               onChanged: (v) => app.update(positionGrade: v),
+            ),
+            PxToggle(
+              label: 'Live accuracy online',
+              caption:
+                  'Show it during Lichess / Chess.com games, not just after',
+              value: app.liveAccuracyOnline,
+              onChanged: (v) => app.update(liveAccuracyOnline: v),
             ),
             const SizedBox(height: 16),
             const PxHeader('Game', accent: AppColors.accent),
             PxToggle(
-              label: 'Calls',
-              caption: 'Strategy decisions the board checks as you play',
-              value: _decisions,
-              onChanged: _setDecisions,
-            ),
-            PxToggle(
-              label: 'Open calls when they come up',
-              caption: 'Off: they only glow on the shelf',
-              value: app.autoOpenDecisions,
-              enabled: _decisions,
-              onChanged: (v) => app.update(autoOpenDecisions: v),
+              label: 'Quick checks',
+              caption:
+                  'One-click reads every few moves (open or closed? where '
+                  'is the attack?). Off: objectives follow the board',
+              value: _checks,
+              onChanged: _setChecks,
             ),
             PxToggle(
               label: 'Confirm draw & resign',

@@ -12,3 +12,10 @@ PRODUCT_BUNDLE_IDENTIFIER = com.chessx.chessx
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2026 com.chessx. All rights reserved.
+
+// Ad-hoc signing by default. `tool/macos_signing.sh setup` writes
+// Signing.local.xcconfig to sign with a stable self-signed identity instead,
+// so the keychain keeps trusting rebuilt apps.
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = -
+#include? "Signing.local.xcconfig"

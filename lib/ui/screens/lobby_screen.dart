@@ -6,6 +6,7 @@ import 'package:chessx/ui/widgets/settings_dialog.dart';
 import 'package:chessx/coach/agnes_key_store.dart';
 import 'package:chessx/coach/coach_cast.dart';
 import 'package:chessx/ui/arcade/px_icons.dart';
+import 'package:chessx/ui/arcade/px_loader.dart';
 import 'package:chessx/ui/arcade/px_pressable.dart';
 import 'package:chessx/ui/settings/app_settings.dart';
 import 'package:chessx/ui/widgets/agnes_key_dialog.dart';
@@ -26,6 +27,7 @@ import 'package:chessx/ui/theme/app_colors.dart';
 import 'package:chessx/ui/theme/app_type.dart';
 import 'package:chessx/ui/widgets/searching_overlay.dart';
 import 'package:chessx/ui/widgets/stockfish_install_dialog.dart';
+import 'package:chessx/ui/widgets/tag_chip.dart';
 
 /// "Player select": player card, mode tiles, big START.
 class LobbyScreen extends ConsumerStatefulWidget {
@@ -290,10 +292,7 @@ class _ModeSelect extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 28),
-        _CoachSelect(
-          key: sections.coach,
-          rating: _playerRating(session, practice),
-        ),
+        _CoachSelect(key: sections.coach),
       ],
     );
   }
@@ -332,7 +331,7 @@ class _Loadout extends StatelessWidget {
               kind: compact ? 'VS' : 'Opponent',
               title: o.title,
               detail: compact ? null : '${o.tier.label.toUpperCase()} TIER',
-              extra: compact ? null : 'ELO ${o.eloGuessLabel}',
+              extra: compact ? null : 'ELO: ${o.rating}',
               accent: o.tier.accent,
               leading: OpponentPortrait(opponent: o, size: compact ? 28 : 40),
               trailing: compact ? null : PxSprite(o.tier.emblem, size: 28),
@@ -670,8 +669,6 @@ class _OpponentProfile extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Text('AGE ${o.age}', style: AppType.label()),
                     if (beaten) ...[
                       const SizedBox(width: 8),
                       const PxIcon(
@@ -684,19 +681,15 @@ class _OpponentProfile extends StatelessWidget {
                 ),
                 Text(o.role, style: dim),
                 const SizedBox(height: 6),
-                Wrap(
-                  spacing: 4,
-                  runSpacing: 4,
-                  children: [
-                    for (final (i, t) in o.tags.indexed)
-                      _Tag(label: t, accent: i == 0 ? o.tier.accent : null),
-                  ],
-                ),
+                TagRow([
+                  for (final (i, t) in o.tags.indexed)
+                    TagChip(t, color: i == 0 ? o.tier.accent : null),
+                ]),
                 const SizedBox(height: 6),
-                Text(
-                  'EXPECTED ELO ${o.eloGuessLabel}',
+                _Elo(
+                  o.rating,
+                  color: o.tier.accent,
                   key: const ValueKey('opponent-elo'),
-                  style: AppType.label(color: o.tier.accent),
                 ),
                 const SizedBox(height: 6),
                 Text(o.blurb, style: body),
@@ -719,26 +712,6 @@ class _OpponentProfile extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _Tag extends StatelessWidget {
-  const _Tag({required this.label, this.accent});
-
-  final String label;
-  final Color? accent;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = accent ?? AppColors.textSecondary;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-      decoration: BoxDecoration(
-        color: c.withValues(alpha: 0.14),
-        border: Border.all(color: c, width: 1),
-      ),
-      child: Text(label.toUpperCase(), style: AppType.label(color: c)),
     );
   }
 }
@@ -811,24 +784,19 @@ class _OpponentTile extends StatelessWidget {
                         ],
                       ],
                     ),
-                    Text(
-                      '${o.tags.first.toUpperCase()} · ${o.age}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppType.label(
-                        color: locked ? null : o.tier.accent,
+                    if (locked)
+                      Text(
+                        'LOCKED',
+                        key: ValueKey('opponent-rating-${o.name}'),
+                        maxLines: 1,
+                        style: AppType.label(),
+                      )
+                    else
+                      _Elo(
+                        o.rating,
+                        color: o.tier.accent,
+                        key: ValueKey('opponent-rating-${o.name}'),
                       ),
-                    ),
-                    Text(
-                      locked
-                          ? 'LOCKED'
-                          : narrow
-                          ? o.eloGuessLabel
-                          : 'ELO ${o.eloGuessLabel}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppType.label(),
-                    ),
                   ],
                 ),
               ),
@@ -840,7 +808,7 @@ class _OpponentTile extends StatelessWidget {
     return Tooltip(
       message: locked
           ? 'Unlock the ${o.tier.label} tier first.'
-          : '${o.role}. ${o.blurb}',
+          : '${o.role} · ${o.tags.join(', ')}\n${o.blurb}',
       child: locked
           ? MouseRegion(cursor: SystemMouseCursors.forbidden, child: tile)
           : tile,
@@ -848,18 +816,8 @@ class _OpponentTile extends StatelessWidget {
   }
 }
 
-/// Best guess at the player's strength, for coach suggestions only.
-int? _playerRating(GameSession session, bool practice) {
-  final p = session.profile;
-  final r = p?.ratings['rapid'] ?? p?.ratings['blitz'] ?? p?.rating;
-  if (r != null) return r;
-  return practice ? session.practiceDifficulty.elo : null;
-}
-
 class _CoachSelect extends StatelessWidget {
-  const _CoachSelect({super.key, required this.rating});
-
-  final int? rating;
+  const _CoachSelect({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -889,30 +847,22 @@ class _CoachSelect extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'A backseat character who chats about your game and brings '
-              'two challenges. Pick anyone — FOR YOU is just a hint.',
+              'A backseat character who chats about your game. Each coach '
+              'trains two or three objectives, a mix no other coach shares, '
+              'and they become your objectives for the game, with quick '
+              'checks and live tasks. Pick the coach whose objectives you '
+              'want to work on.',
               style: AppType.bodySecondary(size: AppType.minBody),
             ),
             const SizedBox(height: 12),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                for (final c in CoachId.values)
-                  _CoachTile(
-                    coach: c,
-                    selected: picked == c,
-                    suggested: rating != null && c.suits(rating!),
-                    onPressed: () => settings.update(coach: c.name),
-                  ),
-                _CoachTile(
-                  coach: null,
-                  selected: picked == null,
-                  suggested: false,
-                  onPressed: () => settings.update(coach: 'none'),
-                ),
-              ],
-            ),
+            for (final c in [...CoachId.values, null]) ...[
+              _CoachTile(
+                coach: c,
+                selected: picked == c,
+                onPressed: () => settings.update(coach: c?.name ?? 'none'),
+              ),
+              const SizedBox(height: 8),
+            ],
           ],
         );
       },
@@ -920,17 +870,17 @@ class _CoachSelect extends StatelessWidget {
   }
 }
 
+/// One coach per full-width row: portrait, then name, role, and their
+/// objectives on a single line under them.
 class _CoachTile extends StatelessWidget {
   const _CoachTile({
     required this.coach,
     required this.selected,
-    required this.suggested,
     required this.onPressed,
   });
 
   final CoachId? coach;
   final bool selected;
-  final bool suggested;
   final VoidCallback onPressed;
 
   @override
@@ -939,64 +889,70 @@ class _CoachTile extends StatelessWidget {
     final accent = c?.accent ?? AppColors.textSecondary;
     final tip = c == null
         ? 'Play without a coach'
-        : '${c.role}. ${c.blurb}\nChallenges: '
-              '${c.challenges.map((x) => x.label).join(' · ')}';
+        : '${c.blurb}\n'
+              '${c.objectives.map((t) => '${t.label}: ${t.blurb}').join('\n')}';
+    final chips = TagRow(
+      key: ValueKey('coach-tags-${c?.name ?? 'none'}'),
+      c == null
+          ? const [TagChip('Quiet game')]
+          : [for (final t in c.objectives) objectiveChip(t)],
+      wrap: true,
+    );
     return Tooltip(
       message: tip,
+      waitDuration: const Duration(milliseconds: 600),
       child: PxPressable(
         key: ValueKey('coach-${c?.name ?? 'none'}'),
         onPressed: onPressed,
         focusOnHover: true,
-        builder: (context, s) => SizedBox(
-          width: 176,
-          child: PxBox(
-            fill: selected ? AppColors.surfaceElevated : AppColors.surface,
-            edge: selected || s.active ? accent : AppColors.border,
-            edgeWidth: selected ? Px.borderThick : Px.border,
-            pressed: s.pressed,
-            padding: const EdgeInsets.all(8),
-            child: Row(
-              children: [
-                if (c != null)
-                  CoachPortrait(coach: c, size: 48)
-                else
-                  SizedBox.square(
-                    dimension: 50,
-                    child: Center(
-                      child: PxIcon(PxIcons.close, size: 14, color: accent),
-                    ),
-                  ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        c?.title ?? 'No coach',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppType.bodyPrimary(
-                          size: AppType.minBody,
-                          weight: FontWeight.w700,
-                        ),
-                      ),
-                      Text(
-                        suggested
-                            ? 'FOR YOU'
-                            : c == null
-                            ? 'QUIET GAME'
-                            : c.eloLabel,
-                        style: AppType.label(
-                          color: suggested
-                              ? AppColors.accentGreen
-                              : AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
+        builder: (context, s) => PxBox(
+          fill: selected ? AppColors.surfaceElevated : AppColors.surface,
+          edge: selected || s.active ? accent : AppColors.border,
+          edgeWidth: selected ? Px.borderThick : Px.border,
+          pressed: s.pressed,
+          padding: const EdgeInsets.all(8),
+          child: Row(
+            children: [
+              if (c != null)
+                CoachPortrait(coach: c, size: 48)
+              else
+                SizedBox.square(
+                  dimension: 50,
+                  child: Center(
+                    child: PxIcon(PxIcons.close, size: 14, color: accent),
                   ),
                 ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      c?.title ?? 'No coach',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppType.bodyPrimary(
+                        size: AppType.body,
+                        weight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      c?.role ?? 'Just you and the board',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppType.bodySecondary(size: AppType.minBody),
+                    ),
+                    const SizedBox(height: 4),
+                    chips,
+                  ],
+                ),
+              ),
+              if (selected) ...[
+                const SizedBox(width: 8),
+                PxIcon(PxIcons.check, size: 12, color: accent),
               ],
-            ),
+            ],
           ),
         ),
       ),
@@ -1053,7 +1009,15 @@ class _PlayerCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 4),
-                for (final l in lines) Text(l, style: AppType.label()),
+                if (session.readingRatings)
+                  const PxLoader(
+                    key: ValueKey('ratings-loading'),
+                    label: 'Reading ratings',
+                    block: 6,
+                    center: false,
+                  )
+                else
+                  for (final l in lines) Text(l, style: AppType.label()),
               ],
             ),
           ),
@@ -1073,4 +1037,31 @@ List<String> _ratingLines(PlayerProfile? profile) {
   if (out.isNotEmpty) return out;
   if (profile.rating != null) return ['RATING ${profile.rating}'];
   return const ['RATING UNAVAILABLE'];
+}
+
+/// "ELO: 1240" with the prefix in the heavy pixel face (the body font has
+/// no bold weight).
+class _Elo extends StatelessWidget {
+  const _Elo(this.rating, {super.key, required this.color});
+
+  final int rating;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Text.rich(
+    TextSpan(
+      children: [
+        TextSpan(
+          text: 'ELO: ',
+          style: AppType.mono(color: AppColors.textPrimary, height: 1.1),
+        ),
+        TextSpan(
+          text: '$rating',
+          style: AppType.label(color: color),
+        ),
+      ],
+    ),
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+  );
 }

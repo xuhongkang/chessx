@@ -5,50 +5,98 @@ import 'package:chess/chess.dart' as ch;
 
 import 'package:chessx/coach/coach_cast.dart';
 import 'package:chessx/game/game_phase.dart';
-import 'package:chessx/objectives/call_reader.dart';
+import 'package:chessx/objectives/objective_engine.dart';
+import 'package:chessx/objectives/objective_defs.dart';
 import 'package:chessx/objectives/models.dart';
-import 'package:chessx/objectives/objective_composer.dart';
 import 'package:chessx/objectives/objectives_store.dart';
 import 'package:chessx/objectives/position_heuristics.dart';
-import 'package:chessx/objectives/quest_catalog.dart';
-import 'package:chessx/objectives/quest_trigger_bus.dart';
 import 'package:chessx/openings/opening_repository.dart';
 import 'package:chessx/tactics/move_insight.dart';
 
-/// Per-game harness state owned by [GameSession].
+/// Live state of one objective in the current game.
+class ObjectiveState {
+  ObjectiveState(this.objective);
+
+  final Objective objective;
+
+  /// The player's latest quick-check answer, and when it was given.
+  String? read;
+  int? readPly;
+
+  /// What the board said when the player answered.
+  BoardRead? boardAtRead;
+
+  /// The board's read right now, and the ply its answer last changed.
+  BoardRead? board;
+  int _boardSince = 0;
+
+  /// Ply of the last ask (answered or let lapse).
+  int? askedPly;
+  int? dueSince;
+  int? snoozedUntil;
+
+  /// The quick check is waiting for a click.
+  bool due = false;
+  String? dueReason;
+
+  bool awake = false;
+  String sleep = '';
+  String branch = '';
+
+  /// Visible tasks (at most [ObjectivesController.maxTasks]).
+  List<LiveTask> tasks = const [];
+
+  /// Armed tasks that did not fit on screen.
+  int hidden = 0;
+
+  /// Tasks completed this game.
+  int done = 0;
+
+  final TaskMemory memory = {};
+  final Map<String, int> _doneAt = {};
+  final Set<String> _seenOpen = {};
+  final Set<String> _counted = {};
+
+  BranchDef get branchDef => objective.def.branch(branch);
+
+  /// The branch came from the board, not from a read.
+  bool get boardBranch => read == null && objective != Objective.fundamentals;
+
+  /// Plies since the last answer (null before the first one).
+  int? sinceRead(int plies) => readPly == null ? null : plies - readPly!;
+}
+
+/// Per-game objectives: the objectives the coach trains, their quick checks,
+/// and the tasks each objective's branch arms from the live position.
 class ObjectivesController extends ChangeNotifier {
-  ObjectivesController({
-    required this.store,
-    ObjectiveComposer? composer,
-    QuestTriggerBus? triggers,
-  }) : composer = composer ?? ObjectiveComposer(),
-       triggers = triggers ?? QuestTriggerBus();
+  ObjectivesController({required this.store});
 
   final ObjectivesStore store;
-  final ObjectiveComposer composer;
-  final QuestTriggerBus triggers;
+
+  /// Tasks shown per objective card.
+  static const maxTasks = 3;
+
+  /// Plies a finished task stays on screen before handing over.
+  static const flashPlies = 3;
+
+  /// Plies an unanswered quick check waits before it lapses.
+  static const lapsePlies = 8;
+
+  /// Re-asks come no sooner than this after an answer, even if the board
+  /// changed.
+  static const minGap = 4;
 
   String gameId = const Uuid().v4();
-  PlayerStance stance = PlayerStance.undecided;
-  PositionCharacter? playerCharacterCall;
-  Map<QuestId, QuestState> quests = {};
-  QuestId? activeQuest;
 
-  /// True when the player opened [activeQuest] themselves (vs. it unlocking).
-  bool activeFromUser = false;
+  /// The objectives this game trains, in card order (see [objectivesFor]).
+  List<Objective> trained = defaultObjectives;
 
-  /// When false, unlocked quests wait as pending instead of opening.
-  bool autoOpen = true;
-
-  /// The calls this game can bring up, in shelf order (set per coach and
-  /// level, see [callsFor]).
-  List<QuestId> callSet = defaultCalls;
-
-  /// How deep the clues go.
+  /// How deep the facts go.
   CoachLevel level = CoachLevel.club;
 
+  Map<Objective, ObjectiveState> states = {};
+
   bool _playerIsWhite = true;
-  List<ObjectiveItem> objectives = [];
   PositionHeuristics? heuristics;
   OpeningTrap? activeTrap;
 
@@ -58,24 +106,15 @@ class ObjectivesController extends ChangeNotifier {
   /// Plan the player would get by playing a hovered book card.
   ({String san, PlanInfo info})? planPreview;
 
-  /// Why each decision unlocked (shown on its card).
-  Map<QuestId, String> questReasons = {};
-
-  /// How each answered call is faring on the board (see [checkCall]).
-  Map<QuestId, CallCheck> callChecks = {};
-
-  /// Challenge notes the player has already looked at and kept their call.
-  Map<QuestId, String> _keptDespite = {};
-
   /// Material edge for the player once pending captures are resolved
   /// (so a half-finished exchange doesn't read as an imbalance).
   int settledDelta = 0;
 
-  /// Objectives that flipped to done on the latest refresh.
-  Set<ObjectiveId> completedNow = {};
-  bool _primed = false;
+  /// Task keys completed on the latest refresh.
+  Set<String> completedNow = {};
   GamePhase _phase = GamePhase.opening;
   int _plies = 0;
+  int? _lastAnswerPly;
   ch.Chess? _chess;
   List<OpeningTag> openingTags = [];
   OpeningLine? currentLine;
@@ -86,12 +125,56 @@ class ObjectivesController extends ChangeNotifier {
   /// The player's book plan, if the game has touched the book.
   OpeningPlan? get plan => planInfo?.forSide(_playerIsWhite);
 
-  /// Chosen stance, or the one the book plan implies.
-  PlayerStance get effectiveStance => stance != PlayerStance.undecided
-      ? stance
-      : (plan?.stance ?? PlayerStance.undecided);
-
   bool get playerIsWhite => _playerIsWhite;
+  int get plies => _plies;
+
+  bool get checksEnabled => store.questsEnabled;
+
+  set checksEnabled(bool value) {
+    store.questsEnabled = value;
+    store.save();
+    if (!value) {
+      for (final s in states.values) {
+        s.due = false;
+      }
+    }
+    _recompute();
+    notifyListeners();
+  }
+
+  ObjectiveState stateOf(Objective c) =>
+      states.putIfAbsent(c, () => ObjectiveState(c));
+
+  /// The objective whose quick check is waiting, if any (one at a time).
+  Objective? get dueCheck =>
+      trained.where((c) => states[c]?.due == true).firstOrNull;
+
+  /// Every quick check waiting for an answer.
+  List<Objective> get dueChecks => [
+    for (final c in trained)
+      if (states[c]?.due == true) c,
+  ];
+
+  int get tasksDone => states.values.fold(0, (n, s) => n + s.done);
+
+  Map<Objective, int> get doneByObjective => {
+    for (final c in trained) c: states[c]?.done ?? 0,
+  };
+
+  /// Reads answered this game, and how many the board agreed with.
+  ({int made, int agreed}) get readTally {
+    var made = 0;
+    var agreed = 0;
+    for (final s in states.values) {
+      if (s.read == null) continue;
+      made++;
+      if (s.boardAtRead?.agrees(s.read) != false) agreed++;
+    }
+    return (made: made, agreed: agreed);
+  }
+
+  /// The trap applies to the player's side.
+  bool get trapThreatens => _trapThreatensPlayer(activeTrap);
 
   void setPlanPreview(String? san, PlanInfo? info) {
     final next = san == null || info == null ? null : (san: san, info: info);
@@ -102,46 +185,22 @@ class ObjectivesController extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool get questsEnabled => store.questsEnabled;
-
-  set questsEnabled(bool value) {
-    store.questsEnabled = value;
-    store.save();
-    if (!value) {
-      _parkActive();
-    }
-    notifyListeners();
-  }
-
-  /// Unlocked but undecided quests (glowing on the calls shelf).
-  List<QuestState> get revisitQuests => quests.values
-      .where(
-        (q) =>
-            q.status == QuestStatus.skipped || q.status == QuestStatus.pending,
-      )
-      .toList();
-
-  Future<void> beginGame({PlayerStance? seedStance}) async {
+  Future<void> beginGame() async {
     gameId = const Uuid().v4();
     settledDelta = 0;
-    stance = seedStance ?? PlayerStance.undecided;
-    playerCharacterCall = null;
-    quests = {};
-    questReasons = {};
-    callChecks = {};
-    _keptDespite = {};
+    states = {for (final c in trained) c: ObjectiveState(c)};
     planInfo = null;
     planPreview = null;
     completedNow = {};
-    _primed = false;
-    activeQuest = null;
-    activeFromUser = false;
-    objectives = [];
     heuristics = null;
     activeTrap = null;
     openingTags = [];
     currentLine = null;
     lastBookLine = null;
+    _chess = null;
+    _plies = 0;
+    _lastAnswerPly = null;
+    _phase = GamePhase.opening;
     store.lastGameId = gameId;
     await store.save();
     notifyListeners();
@@ -172,413 +231,202 @@ class ObjectivesController extends ChangeNotifier {
     settledDelta =
         h.materialDeltaFor(playerIsWhite) + (playerToMove ? gain : -gain);
 
-    _expireStale(h);
-    _recompose();
-    _checkCalls();
-
-    if (activeQuest == null && questsEnabled) {
-      final next = triggers.nextQuest(
-        phase: phase,
-        h: h,
-        chess: chess,
-        playerIsWhite: playerIsWhite,
-        quests: quests,
-        questsEnabled: questsEnabled,
-        allowed: callSet.toSet(),
-        settledDelta: settledDelta,
-        trapAhead: _trapThreatensPlayer(activeTrap) ? activeTrap : null,
-      );
-      if (next != null) {
-        questReasons = {...questReasons, next.id: next.reason};
-        _unlock(next.id);
-      }
-    }
+    _recompute();
     notifyListeners();
   }
 
-  /// Waiting decisions whose moment has passed fade out instead of lingering
-  /// (e.g. a key-square call once there are no outposts or open files left).
-  void _expireStale(PositionHeuristics h) {
-    for (final q in quests.values.toList()) {
-      final waiting =
-          q.status == QuestStatus.pending || q.status == QuestStatus.skipped;
-      if (!waiting || isRelevant(q.id, h)) continue;
-      quests = {...quests, q.id: q.copyWith(status: QuestStatus.expired)};
+  ObjectiveContext? get context {
+    final chess = _chess;
+    final h = heuristics;
+    if (chess == null || h == null) return null;
+    return ObjectiveContext(
+      chess: chess,
+      h: h,
+      playerIsWhite: _playerIsWhite,
+      phase: _phase,
+      plies: _plies,
+      settledDelta: settledDelta,
+      level: level,
+      trap: trapThreatens ? activeTrap : null,
+    );
+  }
+
+  void _recompute() {
+    final x = context;
+    if (x == null) return;
+    completedNow = {};
+    for (final c in trained) {
+      final s = stateOf(c);
+      s.awake = objectiveAwake(c, x);
+      s.sleep = s.awake ? '' : sleepNote(c, x);
+      final board = readBoard(c, x);
+      if (board.answer != s.board?.answer) s._boardSince = _plies;
+      s.board = board;
+      if (!s.awake) {
+        s.due = false;
+        s.tasks = const [];
+        s.hidden = 0;
+        continue;
+      }
+      final branch = branchFor(c, x, s.read, s.board!);
+      if (branch != s.branch) {
+        s.memory.clear();
+        s.branch = branch;
+      }
+      _ledger(s, tasksFor(c, branch, x, s.memory, read: s.read));
+    }
+    _schedule(x);
+  }
+
+  /// Tracks completions: a task counts once when it turns done after being
+  /// seen open; done tasks flash for [flashPlies], then make room.
+  void _ledger(ObjectiveState s, List<LiveTask> all) {
+    for (final t in all) {
+      if (t.watch) continue;
+      if (t.done) {
+        s._doneAt.putIfAbsent(t.key, () => _plies);
+        if (s._seenOpen.contains(t.key) && s._counted.add(t.key)) {
+          s.done++;
+          completedNow = {...completedNow, t.key};
+        }
+      } else {
+        s._doneAt.remove(t.key);
+        s._seenOpen.add(t.key);
+      }
+    }
+    bool flashing(LiveTask t) =>
+        t.done &&
+        s._seenOpen.contains(t.key) &&
+        _plies - (s._doneAt[t.key] ?? _plies) <= flashPlies;
+    final live = [
+      for (final t in all)
+        if (flashing(t) ||
+            t.status == TaskStatus.open ||
+            t.status == TaskStatus.alert)
+          t,
+    ];
+    final ok = all.where((t) => t.status == TaskStatus.ok);
+    final pick = <LiveTask>{...live.take(maxTasks)};
+    for (final t in ok) {
+      if (pick.length >= maxTasks) break;
+      pick.add(t);
+    }
+    s.tasks = [
+      for (final t in all)
+        if (pick.contains(t)) t,
+    ];
+    s.hidden = (live.length - maxTasks).clamp(0, live.length);
+  }
+
+  /// Opens at most one quick check: the first objective due for a read.
+  void _schedule(ObjectiveContext x) {
+    for (final c in trained) {
+      final s = stateOf(c);
+      if (!s.due) continue;
+      if (!checksEnabled || !checkRelevant(c, x)) {
+        s.due = false;
+      } else if (_plies - (s.dueSince ?? _plies) >= lapsePlies) {
+        s.due = false;
+        s.askedPly = _plies;
+      } else {
+        return;
+      }
+    }
+    if (!checksEnabled) return;
+    final last = _lastAnswerPly;
+    if (last != null && _plies - last < 2) return;
+    for (final c in trained) {
+      final s = stateOf(c);
+      if (!checkRelevant(c, x)) continue;
+      if (s.snoozedUntil != null && _plies < s.snoozedUntil!) continue;
+      final reason = _askReason(s);
+      if (reason == null) continue;
+      s
+        ..due = true
+        ..dueSince = _plies
+        ..dueReason = reason;
+      return;
     }
   }
 
-  /// Whether decision [id] still matters in the current position.
-  bool isRelevant(QuestId id, [PositionHeuristics? heur]) {
-    final h = heur ?? heuristics;
-    if (h == null) return true;
-    final me = _playerIsWhite;
-    return switch (id) {
-      QuestId.chooseStance ||
-      QuestId.openOrClosed => _phase != GamePhase.endgame,
-      QuestId.strategicSquares =>
-        _phase != GamePhase.endgame &&
-            (h.outpostsFor(me).isNotEmpty ||
-                h.openFiles.isNotEmpty ||
-                (me ? h.semiOpenFilesWhite : h.semiOpenFilesBlack).isNotEmpty),
-      QuestId.trapAwareness => _trapThreatensPlayer(activeTrap),
-      QuestId.kingHome => _phase == GamePhase.opening && h.canCastleFor(me),
-      QuestId.pawnBreak =>
-        _phase != GamePhase.endgame &&
-            _chess != null &&
-            lockedPawnPairs(_chess!).isNotEmpty,
-      QuestId.pieceToFix =>
-        _phase != GamePhase.endgame &&
-            _callContext != null &&
-            stuckPieces(_callContext!).isNotEmpty,
-      QuestId.rookPlan =>
-        _phase != GamePhase.opening &&
-            _chess != null &&
-            piecesOf(_chess!, me, ch.Chess.ROOK) > 0,
-      QuestId.endgamePlan => _phase == GamePhase.endgame,
-    };
+  String? _askReason(ObjectiveState s) {
+    final def = s.objective.def.check;
+    final asked = s.askedPly;
+    if (asked == null) return firstAskReason(s.objective);
+    if (def.everyPlies == 0) return null;
+    final since = _plies - asked;
+    if (since >= def.everyPlies) return 'A few moves on: read it again.';
+    // A changed board asks early, once the change has held for a move
+    // (reads near a threshold would otherwise flip back and forth).
+    final then = s.boardAtRead?.answer;
+    final now = s.board?.answer;
+    final held = _plies - s._boardSince >= 2;
+    if (s.read != null &&
+        since >= minGap &&
+        held &&
+        now != null &&
+        then != now) {
+      return 'The position changed since your last read.';
+    }
+    return null;
+  }
+
+  /// One click on a quick-check option.
+  void answerCheck(Objective c, String option) {
+    final s = stateOf(c);
+    final x = context;
+    _lastAnswerPly = _plies;
+    s
+      ..read = option
+      ..readPly = _plies
+      ..askedPly = _plies
+      ..due = false
+      ..snoozedUntil = null
+      ..boardAtRead = x == null ? s.board : readBoard(c, x);
+    store.addRead(
+      ReadRecord(
+        game: gameId,
+        objective: c,
+        read: option,
+        board: s.boardAtRead?.answer,
+        ply: _plies,
+      ),
+    );
+    store.save();
+    _recompute();
+    notifyListeners();
+  }
+
+  /// "Later": the check steps aside for a couple of moves.
+  void snoozeCheck(Objective c) {
+    final s = stateOf(c);
+    s
+      ..due = false
+      ..snoozedUntil = _plies + minGap;
+    final x = context;
+    if (x != null) _schedule(x);
+    notifyListeners();
+  }
+
+  /// Opens an objective's quick check on demand (tapping its read).
+  void askNow(Objective c) {
+    final x = context;
+    if (x == null || !checkRelevant(c, x)) return;
+    for (final s in states.values) {
+      s.due = false;
+    }
+    final s = stateOf(c)
+      ..due = true
+      ..dueSince = _plies
+      ..dueReason = 'You asked to read it again.';
+    s.snoozedUntil = null;
+    notifyListeners();
   }
 
   bool _trapThreatensPlayer(OpeningTrap? trap) {
     if (trap == null) return false;
     final side = trap.forSide.toLowerCase();
     return side == 'either' || side == (_playerIsWhite ? 'white' : 'black');
-  }
-
-  /// Rebuilds objectives from the last position (also after decisions).
-  void _recompose() {
-    final chess = _chess;
-    final h = heuristics;
-    if (chess == null || h == null) return;
-    final before = {for (final o in objectives) o.id: o.done};
-    objectives = composer.compose(
-      phase: _phase,
-      h: h,
-      chess: chess,
-      playerIsWhite: _playerIsWhite,
-      stance: effectiveStance,
-      plan: plan,
-      playerCharacterCall: playerCharacterCall,
-      openingTags: openingTags,
-      quests: quests,
-      settledDelta: settledDelta,
-      activeTrap: _trapThreatensPlayer(activeTrap) ? activeTrap : null,
-    );
-    completedNow = _primed
-        ? {
-            for (final o in objectives)
-              if (o.done && before[o.id] == false) o.id,
-          }
-        : {};
-    _primed = true;
-  }
-
-  CallContext? get _callContext {
-    final chess = _chess;
-    final h = heuristics;
-    if (chess == null || h == null) return null;
-    return CallContext(
-      chess: chess,
-      h: h,
-      playerIsWhite: _playerIsWhite,
-      phase: _phase,
-      settledDelta: settledDelta,
-      level: level,
-      plies: _plies,
-    );
-  }
-
-  /// Board facts for deciding [id]. Neutral: they never rank the options.
-  List<Clue> cluesFor(QuestId id) {
-    final c = _callContext;
-    return c == null ? const [] : readClues(id, c);
-  }
-
-  void _checkCalls() {
-    final c = _callContext;
-    if (c == null) return;
-    callChecks = {
-      for (final q in quests.values)
-        if (q.answer != null) q.id: checkCall(q, c),
-    };
-  }
-
-  /// The board argues with this call and the player hasn't looked yet.
-  bool isChallenged(QuestId id) {
-    final check = callChecks[id];
-    return check != null &&
-        check.health == CallHealth.challenged &&
-        _keptDespite[id] != check.note;
-  }
-
-  List<QuestId> get challengedCalls => [
-    for (final id in callSet)
-      if (isChallenged(id)) id,
-  ];
-
-  /// "Keep": the player saw the challenge and stands by the call.
-  void keepCall(QuestId id) {
-    final note = callChecks[id]?.note;
-    if (note == null) return;
-    _keptDespite = {..._keptDespite, id: note};
-    notifyListeners();
-  }
-
-  /// A quest became relevant: open it, or leave it glowing on the shelf.
-  void unlock(QuestId id) {
-    _unlock(id);
-    notifyListeners();
-  }
-
-  void _unlock(QuestId id) {
-    if (autoOpen && activeQuest == null) {
-      _activate(id, fromUser: false);
-    } else {
-      quests = {...quests, id: QuestState(id: id, status: QuestStatus.pending)};
-    }
-  }
-
-  void _activate(QuestId id, {required bool fromUser}) {
-    if (activeQuest != null && activeQuest != id) _parkActive();
-    activeQuest = id;
-    activeFromUser = fromUser;
-    final existing = quests[id];
-    quests = {
-      ...quests,
-      id: QuestState(
-        id: id,
-        status: QuestStatus.active,
-        answer: existing?.answer,
-        payload: existing?.payload,
-      ),
-    };
-  }
-
-  /// Player opens a quest from the shelf (to decide, or to rethink).
-  void revisit(QuestId id) {
-    _activate(id, fromUser: true);
-    notifyListeners();
-  }
-
-  /// Puts the open quest back: answered ones keep their answer.
-  void _parkActive() {
-    final id = activeQuest;
-    if (id == null) return;
-    final s = quests[id];
-    quests = {
-      ...quests,
-      id: s?.answer != null
-          ? s!.copyWith(status: QuestStatus.answered)
-          : QuestState(id: id, status: QuestStatus.skipped),
-    };
-    activeQuest = null;
-    activeFromUser = false;
-  }
-
-  /// "Later": the quest stays on the shelf, glowing until decided.
-  void skipActiveQuest() {
-    final id = activeQuest;
-    if (id == null) return;
-    _parkActive();
-    store.questHistory['$gameId:${id.name}'] = quests[id]!;
-    store.save();
-    notifyListeners();
-  }
-
-  /// Choices for [id]. Key-square options come from the live position.
-  List<QuestOption> optionsFor(QuestId id) {
-    switch (id) {
-      case QuestId.strategicSquares:
-        break;
-      case QuestId.pieceToFix:
-        final c = _callContext;
-        if (c == null) return const [];
-        return [
-          for (final s in stuckPieces(c).take(3))
-            QuestOption(
-              id: 'piece_${s.square}',
-              label: s.label,
-              squares: [s.square],
-            ),
-        ];
-      case QuestId.rookPlan:
-        final chess = _chess;
-        final h = heuristics;
-        final rooks = chess == null
-            ? 0
-            : piecesOf(chess, _playerIsWhite, ch.Chess.ROOK);
-        final passers =
-            (h?.whitePassedPawns.length ?? 0) +
-            (h?.blackPassedPawns.length ?? 0);
-        return [
-          for (final o in questCatalog[id]!.options)
-            if ((o.id != 'double' || rooks >= 2) &&
-                (o.id != 'behind_passer' || passers > 0))
-              o,
-        ];
-      default:
-        return questCatalog[id]?.options ?? const [];
-    }
-    final h = heuristics;
-    if (h == null) return const [];
-    final out = <QuestOption>[];
-    for (final sq in h.outpostsFor(_playerIsWhite).take(2)) {
-      out.add(
-        QuestOption(id: 'outpost_$sq', label: 'Outpost $sq', squares: [sq]),
-      );
-    }
-    final semi = _playerIsWhite ? h.semiOpenFilesWhite : h.semiOpenFilesBlack;
-    final files = [
-      for (final f in h.openFiles) (f, 'Open'),
-      for (final f in semi) (f, 'Half-open'),
-    ];
-    for (final (f, kind) in files.take(2)) {
-      out.add(
-        QuestOption(
-          id: 'file_$f',
-          label: '$kind $f-file',
-          squares: [for (var r = 1; r <= 8; r++) '$f$r'],
-        ),
-      );
-    }
-    out.add(
-      const QuestOption(
-        id: 'center',
-        label: 'The center',
-        squares: ['d4', 'e4', 'd5', 'e5'],
-      ),
-    );
-    // Wings keep it a real choice in quiet positions.
-    for (final wing in const [
-      QuestOption(
-        id: 'kingside',
-        label: 'Kingside',
-        squares: ['f4', 'g4', 'h4', 'f5', 'g5', 'h5'],
-      ),
-      QuestOption(
-        id: 'queenside',
-        label: 'Queenside',
-        squares: ['a4', 'b4', 'c4', 'a5', 'b5', 'c5'],
-      ),
-    ]) {
-      if (out.length < 3) out.add(wing);
-    }
-    return out.take(4).toList();
-  }
-
-  void answerActiveQuest(String answerId, {Map<String, dynamic>? payload}) {
-    final id = activeQuest;
-    if (id == null) return;
-
-    var mergedPayload = payload;
-    if (id == QuestId.strategicSquares) {
-      final option = optionsFor(id).where((o) => o.id == answerId).firstOrNull;
-      final suggested = heuristics?.strategicSquares.toList() ?? <String>[];
-      suggested.sort();
-      mergedPayload = {
-        ...?payload,
-        'squares': payload?['squares'] ?? option?.squares ?? const <String>[],
-        'label': option?.label,
-        'suggested': suggested,
-      };
-    }
-    if (id == QuestId.pawnBreak) {
-      final h = heuristics;
-      mergedPayload = {
-        ...?payload,
-        'open': [
-          ...?h?.openFiles,
-          ...?(_playerIsWhite ? h?.semiOpenFilesWhite : h?.semiOpenFilesBlack),
-        ],
-      };
-    }
-
-    if (id == QuestId.pieceToFix && _chess != null) {
-      final sq = answerId.replaceFirst('piece_', '');
-      final piece = _chess!.get(sq);
-      if (piece != null) {
-        final stuck = _callContext == null
-            ? null
-            : stuckPieces(
-                _callContext!,
-                maxRoom: 99,
-              ).where((s) => s.square == sq).firstOrNull;
-        mergedPayload = {
-          ...?payload,
-          'square': sq,
-          'type': stuck?.name ?? '',
-          'room': stuck?.room ?? 0,
-          'count': piecesOf(_chess!, _playerIsWhite, piece.type),
-          'ply': _plies,
-        };
-      }
-    }
-    if (id == QuestId.rookPlan) {
-      mergedPayload = {...?payload, 'ply': _plies};
-    }
-    if (id == QuestId.endgamePlan && _chess != null) {
-      final them = _playerIsWhite ? ch.Color.BLACK : ch.Color.WHITE;
-      mergedPayload = {
-        ...?payload,
-        'ply': _plies,
-        'weak': [
-          for (final sq in heuristics?.weakPawnSquares ?? const <String>[])
-            if (_chess!.get(sq)?.color == them) sq,
-        ],
-        'pawns': piecesOf(_chess!, !_playerIsWhite, ch.Chess.PAWN),
-      };
-    }
-
-    quests = {
-      ...quests,
-      id: QuestState(
-        id: id,
-        status: QuestStatus.answered,
-        answer: answerId,
-        payload: mergedPayload,
-      ),
-    };
-
-    _applyAnswer(id, answerId);
-    _keptDespite = {..._keptDespite}..remove(id);
-    activeQuest = null;
-    activeFromUser = false;
-    store.questHistory['$gameId:${id.name}'] = quests[id]!;
-    store.preferredStance = stance;
-    if (playerCharacterCall != null) {
-      store.lastPositionCharacter = playerCharacterCall;
-    }
-    store.save();
-    _recompose();
-    _checkCalls();
-    completedNow = {};
-    notifyListeners();
-  }
-
-  void _applyAnswer(QuestId id, String answerId) {
-    switch (id) {
-      case QuestId.chooseStance:
-        stance = switch (answerId) {
-          'attack' => PlayerStance.attack,
-          'defend' => PlayerStance.defend,
-          'strategic' => PlayerStance.strategic,
-          _ => stance,
-        };
-      case QuestId.openOrClosed:
-        playerCharacterCall = switch (answerId) {
-          'open' => PositionCharacter.open,
-          'closed' => PositionCharacter.closed,
-          'semi_open' => PositionCharacter.semiOpen,
-          _ => playerCharacterCall,
-        };
-      case QuestId.strategicSquares:
-      case QuestId.trapAwareness:
-      case QuestId.kingHome:
-      case QuestId.pawnBreak:
-      case QuestId.pieceToFix:
-      case QuestId.rookPlan:
-      case QuestId.endgamePlan:
-        break;
-    }
   }
 
   MaterialSnapshot materialSnapshot(ch.Chess chess, bool playerIsWhite) {
@@ -622,49 +470,21 @@ int _sidePoints(ch.Chess chess, ch.Color color) {
   return total;
 }
 
-/// The calls a game brings up when no coach is picked.
-const defaultCalls = [
-  QuestId.chooseStance,
-  QuestId.openOrClosed,
-  QuestId.pieceToFix,
-  QuestId.strategicSquares,
-  QuestId.rookPlan,
-  QuestId.endgamePlan,
-  QuestId.trapAwareness,
-];
+/// The objectives a game trains when no coach is picked.
+const defaultObjectives = [Objective.maneuvering, Objective.attacking];
 
-/// Calls for a game: the coach's own set, or one that fits the level.
-List<QuestId> callsFor(CoachId? coach, CoachLevel level) =>
-    coach?.calls ??
+/// Objectives for a game: the coach's own, or a pair that fits the level.
+List<Objective> objectivesFor(CoachId? coach, CoachLevel level) =>
+    coach?.objectives ??
     switch (level) {
       CoachLevel.beginner => const [
-        QuestId.kingHome,
-        QuestId.chooseStance,
-        QuestId.pieceToFix,
-        QuestId.endgamePlan,
-        QuestId.trapAwareness,
+        Objective.fundamentals,
+        Objective.pieceSafety,
       ],
-      CoachLevel.club => defaultCalls,
+      CoachLevel.club => defaultObjectives,
       CoachLevel.advanced => const [
-        QuestId.chooseStance,
-        QuestId.openOrClosed,
-        QuestId.pawnBreak,
-        QuestId.strategicSquares,
-        QuestId.pieceToFix,
-        QuestId.rookPlan,
-        QuestId.endgamePlan,
+        Objective.maneuvering,
+        Objective.space,
+        Objective.defending,
       ],
     };
-
-/// How many [type] pieces the white (or black) side has.
-int piecesOf(ch.Chess chess, bool white, ch.PieceType type) {
-  final color = white ? ch.Color.WHITE : ch.Color.BLACK;
-  var n = 0;
-  for (final f in 'abcdefgh'.split('')) {
-    for (var r = 1; r <= 8; r++) {
-      final p = chess.get('$f$r');
-      if (p != null && p.color == color && p.type == type) n++;
-    }
-  }
-  return n;
-}

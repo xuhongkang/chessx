@@ -1,10 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:chessx/ui/arcade/px_loader.dart';
+
 import 'package:chessx/engine/stockfish_installer.dart';
 import 'package:chessx/ui/arcade/px_button.dart';
 import 'package:chessx/ui/arcade/px_controls.dart';
 import 'package:chessx/ui/arcade/px_dialog.dart';
-import 'package:chessx/ui/arcade/px_pressable.dart';
 import 'package:chessx/ui/theme/app_colors.dart';
 import 'package:chessx/ui/theme/app_type.dart';
 
@@ -141,13 +142,7 @@ class _InstallProgressDialogState extends State<_InstallProgressDialog> {
           const SizedBox(height: 16),
           PxProgressBar(value: _progress.fraction),
           const SizedBox(height: 12),
-          PxBlink(
-            child: Text(
-              'PLEASE WAIT',
-              textAlign: TextAlign.end,
-              style: AppType.label(color: AppColors.accentBlue),
-            ),
-          ),
+          const PxLoader(label: 'Please wait', accent: AppColors.accentBlue),
         ],
       ),
     );

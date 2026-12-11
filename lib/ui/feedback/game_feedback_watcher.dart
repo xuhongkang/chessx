@@ -14,6 +14,12 @@ class GameFeedbackWatcher {
     _placement = boardPlacement(session.chess);
     _result = session.gameResult;
     session.addListener(_onChange);
+    // The game screen (and this watcher) opens after the session is already
+    // playing; a fresh game still gets its start sound. White may already
+    // have moved by the time the screen is up.
+    if (_phase == SessionPhase.playing && _moves <= 1 && _result == null) {
+      _emit(FeedbackIntent.gameStart);
+    }
   }
 
   static const int lowTimeSeconds = 10;
@@ -31,15 +37,17 @@ class GameFeedbackWatcher {
 
   void _onChange() {
     final phase = session.phase;
-    if (phase == SessionPhase.playing &&
-        _phase != SessionPhase.playing &&
-        session.uciMoves.isEmpty) {
+    final moves = session.uciMoves.length;
+    final started =
+        phase == SessionPhase.playing &&
+        moves == 0 &&
+        (_phase != SessionPhase.playing || _moves > 0);
+    if (started) {
       _emit(FeedbackIntent.gameStart);
       _lowTimeFired = false;
     }
     _phase = phase;
 
-    final moves = session.uciMoves.length;
     if (moves != _moves) {
       if (moves > _moves) _onMoves(moves - _moves);
       _moves = moves;
@@ -61,23 +69,7 @@ class GameFeedbackWatcher {
       _emit(FeedbackIntent.move);
       return;
     }
-    final from = uci.substring(0, 2);
-    final to = uci.substring(2, 4);
-    final mover = _placement[from];
-    final isPawn = mover?.endsWith('P') ?? false;
-    final isKing = mover?.endsWith('K') ?? false;
-    final capture = _placement.containsKey(to) || (isPawn && from[0] != to[0]);
-    final castle = isKing && (from.codeUnitAt(0) - to.codeUnitAt(0)).abs() == 2;
-
-    _emit(
-      uci.length > 4
-          ? FeedbackIntent.promote
-          : castle
-          ? FeedbackIntent.castle
-          : capture
-          ? FeedbackIntent.capture
-          : FeedbackIntent.move,
-    );
+    _emit(moveSound(_placement, uci));
     if (session.chess.in_check && !session.chess.in_checkmate) {
       _emit(FeedbackIntent.check);
     }
@@ -94,6 +86,27 @@ class GameFeedbackWatcher {
       _emit(FeedbackIntent.lowTime);
     }
   }
+}
+
+/// The sound for [uci] played from a board laid out as [before] (see
+/// [boardPlacement]): promote, castle, capture or a plain move. Live play
+/// and playback share it.
+FeedbackIntent moveSound(Map<String, String> before, String uci) {
+  if (uci.length < 4) return FeedbackIntent.move;
+  final from = uci.substring(0, 2);
+  final to = uci.substring(2, 4);
+  final mover = before[from];
+  final isPawn = mover?.endsWith('P') ?? false;
+  final isKing = mover?.endsWith('K') ?? false;
+  final capture = before.containsKey(to) || (isPawn && from[0] != to[0]);
+  final castle = isKing && (from.codeUnitAt(0) - to.codeUnitAt(0)).abs() == 2;
+  return uci.length > 4
+      ? FeedbackIntent.promote
+      : castle
+      ? FeedbackIntent.castle
+      : capture
+      ? FeedbackIntent.capture
+      : FeedbackIntent.move;
 }
 
 /// Maps a site/engine result string to win / lose / draw for the player.

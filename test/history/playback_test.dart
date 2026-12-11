@@ -6,6 +6,8 @@ import 'package:chessx/automation/adapters/platform_adapter.dart';
 import 'package:chessx/history/famous_games.dart';
 import 'package:chessx/history/game_history.dart';
 import 'package:chessx/history/game_record.dart';
+import 'package:chessx/tactics/move_insight.dart';
+import 'package:chessx/ui/feedback/feedback_intent.dart';
 import 'package:chessx/ui/screens/playback_screen.dart';
 import 'package:chessx/ui/theme/app_theme.dart';
 
@@ -19,6 +21,8 @@ void main() {
     final record = h.session.record!;
     expect(record.uci, ['e2e4', 'e7e5', 'g1f3', 'b8c6']);
     expect(record.san, ['e4', 'e5', 'Nf3', 'Nc6']);
+    expect(record.grades, hasLength(4));
+    expect(record.tactics, hasLength(4));
     expect(record.result, '1-0');
     expect(record.playerWhite, isTrue);
     expect(record.event, startsWith('Practice'));
@@ -116,6 +120,99 @@ void main() {
     await tester.pump();
     expect(plyLabel(tester), '3/13');
     expect(find.byKey(const ValueKey('share-link')), findsNothing);
+  });
+
+  testWidgets('every step plays its move sound, forward, back and autoplay', (
+    tester,
+  ) async {
+    final sounds = <FeedbackIntent>[];
+    final history = GameHistory(persist: false);
+    await pump(
+      tester,
+      PlaybackScreen(history: history, famous: 'legal', emit: sounds.add),
+    );
+    // 1.e4 e5 2.Nf3 d6 3.Bc4 Bg4 4.Nc3 g6 5.Nxe5 Bxd1 6.Bxf7+ Ke7 7.Nd5#
+    for (var i = 0; i < 13; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    }
+    await tester.pump();
+    const m = FeedbackIntent.move;
+    const x = FeedbackIntent.capture;
+    expect(sounds, [
+      m,
+      m,
+      m,
+      m,
+      m,
+      m,
+      m,
+      m,
+      x,
+      x,
+      x,
+      FeedbackIntent.check,
+      m,
+      m,
+    ]);
+
+    // Back steps play the move being taken back.
+    sounds.clear();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    expect(sounds, [m, m, x]);
+
+    // A jump is one plain move; autoplay sounds every step.
+    sounds.clear();
+    await tester.sendKeyEvent(LogicalKeyboardKey.home);
+    expect(sounds, [m]);
+    sounds.clear();
+    await tester.tap(find.byKey(const ValueKey('pb-play')));
+    await tester.pump(const Duration(milliseconds: 950));
+    await tester.pump(const Duration(milliseconds: 950));
+    expect(sounds, [m, m]);
+    await tester.tap(find.byKey(const ValueKey('pb-play')));
+    await tester.pump();
+  });
+
+  testWidgets('saved grades and tactics show on the board; old saves do not', (
+    tester,
+  ) async {
+    final history = GameHistory(persist: false);
+    final base = GameRecord.fromPgn('1. e4 e5 2. Nf3 Nc6 3. Bb5', id: 'x')!;
+    GameRecord saved(String id, {bool marks = true}) => GameRecord(
+      id: id,
+      playedAt: base.playedAt,
+      white: 'You',
+      black: 'Rival',
+      result: '*',
+      playerWhite: true,
+      uci: base.uci,
+      san: base.san,
+      grades: marks
+          ? const [MoveGrade.book, null, null, null, MoveGrade.great]
+          : const [],
+      tactics: marks
+          ? const [null, null, null, null, TacticKind.pin]
+          : const [],
+    );
+    await history.save(saved('graded'));
+    await history.save(saved('old', marks: false));
+
+    await pump(tester, PlaybackScreen(history: history, id: 'graded'));
+    expect(find.byKey(const ValueKey('mini-grade-coin')), findsOneWidget);
+    expect(find.text('${TacticKind.pin.label}!'), findsOneWidget);
+    // A step back to an ungraded move clears both.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('mini-grade-coin')), findsNothing);
+    expect(find.byKey(const ValueKey('mini-tactic')), findsNothing);
+
+    await pump(tester, PlaybackScreen(history: history, id: 'old'));
+    await tester.pump();
+    expect(plyLabel(tester), '5/5');
+    expect(find.byKey(const ValueKey('mini-grade-coin')), findsNothing);
+    expect(find.byKey(const ValueKey('mini-tactic')), findsNothing);
   });
 
   testWidgets('a pasted link opens and lands in history', (tester) async {

@@ -4,11 +4,11 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>ChessX — Pixel chess arcade</title>
-  <meta name="description" content="Play Lichess and Chess.com on a bespoke pixel board. macOS, Windows, Linux, and Android." />
+  <meta name="description" content="Train objectives with coaches and quick checks, play real people on Lichess and Chess.com, and study openings — on a bespoke pixel board." />
   <link rel="icon" href="assets/icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
   <style>
     :root {
       --ink: #1a1c2c;
@@ -24,6 +24,7 @@
       --board-light: #e6dcc3;
       --board-dark: #3a7f86;
       --plum: #5d275d;
+      --panel: #242842;
     }
     * { box-sizing: border-box; }
     html { scroll-behavior: smooth; }
@@ -33,30 +34,48 @@
       color: var(--white);
       font-family: "IBM Plex Sans", system-ui, sans-serif;
       background:
-        radial-gradient(1200px 600px at 20% -10%, #25717933, transparent),
-        radial-gradient(900px 500px at 100% 10%, #5d275d44, transparent),
-        linear-gradient(180deg, var(--void), var(--ink) 40%, #16182a);
+        radial-gradient(1100px 640px at 12% -8%, #25717944, transparent 60%),
+        radial-gradient(900px 520px at 96% 4%, #5d275d55, transparent 55%),
+        radial-gradient(700px 420px at 70% 90%, #41a6f618, transparent 50%),
+        linear-gradient(180deg, var(--void), var(--ink) 42%, #12142a);
     }
     body::before {
       content: "";
       position: fixed;
       inset: 0;
       pointer-events: none;
+      z-index: 0;
       background-image:
+        linear-gradient(rgba(230, 220, 195, 0.045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(58, 127, 134, 0.06) 1px, transparent 1px),
         repeating-linear-gradient(
           0deg,
           transparent,
-          transparent 2px,
-          rgba(0, 0, 0, 0.12) 2px,
-          rgba(0, 0, 0, 0.12) 3px
+          transparent 3px,
+          rgba(0, 0, 0, 0.14) 3px,
+          rgba(0, 0, 0, 0.14) 4px
         );
-      opacity: 0.55;
+      background-size: 48px 48px, 48px 48px, 100% 4px;
+      opacity: 0.9;
+      mask-image: radial-gradient(ellipse 90% 70% at 50% 20%, #000 30%, transparent 85%);
+    }
+    body::after {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
       z-index: 0;
+      background:
+        radial-gradient(circle at 18% 72%, #3a7f8622 0 2px, transparent 3px),
+        radial-gradient(circle at 78% 28%, #ffcd7520 0 2px, transparent 3px),
+        radial-gradient(circle at 62% 64%, #41a6f618 0 1.5px, transparent 2.5px);
+      background-size: 160px 160px, 220px 220px, 120px 120px;
+      opacity: 0.7;
     }
     .wrap {
       position: relative;
       z-index: 1;
-      width: min(1080px, calc(100% - 2rem));
+      width: min(1100px, calc(100% - 2rem));
       margin: 0 auto;
     }
     .pixel {
@@ -66,91 +85,176 @@
     }
     header.hero {
       min-height: 100vh;
+      min-height: 100dvh;
       display: grid;
       align-content: center;
-      gap: 1.25rem;
-      padding: 3rem 0 4rem;
+      gap: 1.6rem;
+      padding: 4rem 0 5rem;
     }
     .brand-row {
       display: flex;
       align-items: center;
-      gap: 1rem;
+      gap: 1.25rem;
     }
     .brand-row img {
-      width: 72px;
-      height: 72px;
+      width: clamp(88px, 14vw, 120px);
+      height: clamp(88px, 14vw, 120px);
       image-rendering: pixelated;
-      border: 3px solid var(--steel);
-      box-shadow: 4px 4px 0 var(--plum);
+      border: 4px solid var(--steel);
+      box-shadow: 6px 6px 0 var(--plum);
+      background: var(--ink);
     }
     h1 {
       margin: 0;
-      font-size: clamp(1.6rem, 5vw, 2.6rem);
+      font-size: clamp(2.4rem, 9vw, 4.6rem);
       color: var(--coin);
-      text-shadow: 4px 4px 0 var(--plum);
+      text-shadow: 5px 5px 0 var(--plum);
+    }
+    .eyebrow {
+      margin: 0;
+      color: var(--lime);
+      font-size: clamp(0.55rem, 1.6vw, 0.72rem);
     }
     .tag {
       margin: 0;
-      max-width: 34rem;
+      max-width: 38rem;
       color: var(--mist);
-      font-size: 1.05rem;
+      font-size: clamp(1.15rem, 2.4vw, 1.45rem);
+      line-height: 1.55;
+      font-weight: 500;
     }
     .cta {
       display: flex;
       flex-wrap: wrap;
-      gap: 0.75rem;
-      margin-top: 0.5rem;
+      gap: 0.85rem;
+      margin-top: 0.35rem;
     }
-    a.btn {
+    a.btn, button.btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 0.5rem;
-      padding: 0.9rem 1.1rem;
+      padding: 1rem 1.25rem;
       border: 3px solid var(--void);
       background: var(--steel);
       color: var(--white);
       text-decoration: none;
+      font: inherit;
       font-weight: 600;
+      font-size: 1rem;
+      cursor: pointer;
       box-shadow: 4px 4px 0 var(--void);
       transition: transform 80ms ease, box-shadow 80ms ease;
     }
-    a.btn:hover { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--void); }
-    a.btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--void); }
-    a.btn.primary { background: var(--coin); color: var(--ink); border-color: var(--plum); }
-    a.btn.ghost { background: transparent; border-color: var(--slate); color: var(--mist); box-shadow: none; }
+    a.btn:hover, button.btn:hover {
+      transform: translate(-1px, -1px);
+      box-shadow: 5px 5px 0 var(--void);
+    }
+    a.btn:active, button.btn:active {
+      transform: translate(2px, 2px);
+      box-shadow: 1px 1px 0 var(--void);
+    }
+    a.btn.primary, button.btn.primary {
+      background: var(--coin);
+      color: var(--ink);
+      border-color: var(--plum);
+    }
+    a.btn.ghost, button.btn.ghost {
+      background: transparent;
+      border-color: var(--slate);
+      color: var(--mist);
+      box-shadow: none;
+    }
+    a.btn.small, button.btn.small {
+      padding: 0.7rem 0.9rem;
+      font-size: 0.92rem;
+    }
     .meta {
       color: var(--slate);
-      font-size: 0.9rem;
+      font-size: 0.95rem;
     }
     section {
-      padding: 3.5rem 0;
+      padding: 4rem 0;
       border-top: 2px solid #242842;
     }
+    .section-kicker {
+      margin: 0 0 0.55rem;
+      color: var(--sky);
+      font-size: clamp(0.55rem, 1.5vw, 0.68rem);
+    }
     h2 {
-      margin: 0 0 0.75rem;
-      font-size: clamp(0.85rem, 2.2vw, 1rem);
+      margin: 0 0 0.85rem;
+      font-size: clamp(1rem, 2.8vw, 1.35rem);
       color: var(--lime);
     }
-    h2 + p {
-      margin: 0 0 1.5rem;
+    .lede {
+      margin: 0 0 2rem;
       color: var(--mist);
-      max-width: 40rem;
+      max-width: 44rem;
+      font-size: 1.08rem;
+      line-height: 1.55;
     }
-    .shots {
+    .feature {
       display: grid;
-      gap: 1rem;
-      grid-template-columns: 1fr;
+      gap: 1.5rem;
+      align-items: center;
+      margin-bottom: 3.25rem;
     }
-    @media (min-width: 800px) {
-      .shots { grid-template-columns: 1.2fr 0.8fr; }
-      .shots .tall { grid-row: span 2; }
+    .feature:last-child { margin-bottom: 0; }
+    @media (min-width: 860px) {
+      .feature {
+        grid-template-columns: 1.05fr 0.95fr;
+        gap: 2rem;
+      }
+      .feature.reverse { grid-template-columns: 0.95fr 1.05fr; }
+      .feature.reverse .copy { order: 2; }
+      .feature.reverse .media { order: 1; }
     }
+    .feature h3 {
+      margin: 0 0 0.75rem;
+      font-size: clamp(0.78rem, 2vw, 0.95rem);
+      color: var(--coin);
+    }
+    .feature p {
+      margin: 0 0 0.9rem;
+      color: var(--mist);
+      line-height: 1.6;
+      font-size: 1.02rem;
+    }
+    .feature p:last-child { margin-bottom: 0; }
+    .pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin: 0.2rem 0 1rem;
+    }
+    .pill {
+      padding: 0.35rem 0.55rem;
+      border: 2px solid var(--board-dark);
+      background: #1c2036;
+      color: var(--board-light);
+      font-size: 0.78rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+    .pill.warn {
+      border-color: var(--orange);
+      color: var(--coin);
+    }
+    .note {
+      padding: 0.85rem 1rem;
+      background: #1c2036;
+      border-left: 4px solid var(--sky);
+      color: var(--mist);
+      font-size: 0.95rem;
+      line-height: 1.5;
+    }
+    .note strong { color: var(--white); }
     figure {
       margin: 0;
       background: var(--steel);
       border: 3px solid var(--void);
-      box-shadow: 6px 6px 0 #0a0b12;
+      box-shadow: 7px 7px 0 #0a0b12;
       overflow: hidden;
     }
     figure img {
@@ -160,10 +264,64 @@
       background: var(--ink);
     }
     figcaption {
-      padding: 0.65rem 0.8rem;
-      font-size: 0.8rem;
+      padding: 0.7rem 0.85rem;
+      font-size: 0.82rem;
       color: var(--mist);
       border-top: 2px solid var(--void);
+    }
+    .shot-stack {
+      display: grid;
+      gap: 0.85rem;
+    }
+    @media (min-width: 560px) {
+      .shot-stack.pair {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
+    .platform-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.55rem;
+      margin: 0 0 1.25rem;
+    }
+    .platform-tabs button {
+      padding: 0.7rem 0.95rem;
+      border: 2px solid var(--slate);
+      background: transparent;
+      color: var(--mist);
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .platform-tabs button[aria-selected="true"] {
+      background: var(--coin);
+      color: var(--ink);
+      border-color: var(--plum);
+      box-shadow: 3px 3px 0 var(--plum);
+    }
+    .plat-panel {
+      display: none;
+      gap: 1rem;
+    }
+    .plat-panel.active { display: grid; }
+    .plat-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 1rem 1.1rem;
+      background: var(--panel);
+      border: 2px solid var(--board-dark);
+    }
+    .plat-head .name {
+      font-family: "Press Start 2P", monospace;
+      font-size: 0.7rem;
+      color: var(--board-light);
+    }
+    .plat-head .hint {
+      color: var(--mist);
+      font-size: 0.92rem;
     }
     .steps {
       display: grid;
@@ -176,7 +334,7 @@
       gap: 0.9rem;
       align-items: start;
       padding: 1rem 1.1rem;
-      background: #242842;
+      background: var(--panel);
       border: 2px solid var(--slate);
     }
     .step::before {
@@ -191,207 +349,427 @@
       display: grid;
       place-items: center;
       box-shadow: 3px 3px 0 var(--plum);
+      flex-shrink: 0;
     }
-    .step strong { display: block; margin-bottom: 0.25rem; color: var(--white); }
-    .step span { color: var(--mist); font-size: 0.95rem; }
-    .platforms {
-      display: grid;
-      gap: 0.75rem;
-      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    .step > div > strong { display: block; margin-bottom: 0.3rem; }
+    .step strong { color: var(--white); }
+    .step span, .step p {
+      margin: 0;
+      color: var(--mist);
+      font-size: 0.98rem;
+      line-height: 1.55;
     }
-    .plat {
-      padding: 1rem;
-      background: #242842;
-      border: 2px solid var(--board-dark);
-      display: grid;
-      gap: 0.55rem;
+    .step code {
+      font-size: 0.88em;
+      color: var(--coin);
+      background: #16182a;
+      padding: 0.1rem 0.3rem;
+      border: 1px solid var(--steel);
     }
-    .plat .name { font-family: "Press Start 2P", monospace; font-size: 0.65rem; color: var(--board-light); }
-    .plat .hint { color: var(--mist); font-size: 0.85rem; min-height: 2.4em; }
+    .disclaimer {
+      margin-top: 0.35rem;
+      padding: 1rem 1.1rem;
+      background: #1c2036;
+      border: 2px dashed var(--slate);
+      color: var(--mist);
+      font-size: 0.95rem;
+      line-height: 1.55;
+    }
+    .disclaimer strong { color: var(--coin); }
     footer {
-      padding: 2.5rem 0 3rem;
+      padding: 2.5rem 0 3.5rem;
       color: var(--slate);
-      font-size: 0.9rem;
+      font-size: 0.92rem;
       border-top: 2px solid #242842;
+      line-height: 1.55;
     }
     footer a { color: var(--sky); }
-    .err { color: var(--orange); font-size: 0.9rem; }
+    .err { color: var(--orange); font-size: 0.95rem; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <header class="hero">
+      <p class="eyebrow pixel">PIXEL CHESS ARCADE</p>
       <div class="brand-row">
-        <img src="assets/icon.png" alt="ChessX icon" width="72" height="72" />
+        <img src="assets/icon.png" alt="ChessX icon" width="120" height="120" />
         <h1 class="pixel">CHESSX</h1>
       </div>
       <p class="tag">
-        A pixel chess arcade for Lichess and Chess.com — custom board, coaches,
-        openings, and practice vs Stockfish. Desktop and Android.
+        Train with coaches. Play real people on Lichess and Chess.com.
+        Study openings on a board that is yours — not a site embed.
       </p>
       <div class="cta">
         <a class="btn primary" id="download-primary" href="https://github.com/xuhongkang/chessx/releases/latest">
-          Download latest
+          Install now
         </a>
-        <a class="btn" href="#install">Install steps</a>
+        <a class="btn" href="#features">See what it does</a>
         <a class="btn ghost" href="https://github.com/xuhongkang/chessx">GitHub</a>
       </div>
-      <p class="meta" id="release-meta">Checking latest release…</p>
+      <p class="meta" id="release-meta">Latest release on GitHub</p>
     </header>
 
-    <section id="look">
-      <h2 class="pixel">LOOK</h2>
-      <p>The board you play on — not a site embed. Screens from the live app.</p>
-      <div class="shots">
-        <figure class="tall">
-          <img src="screens/game_desktop.png" alt="In-game ChessX board with coach call" />
-          <figcaption>Live game with coaches, clocks, and book moves</figcaption>
-        </figure>
-        <figure>
-          <img src="screens/home_desktop.png" alt="ChessX home menu" />
-          <figcaption>Title screen</figcaption>
-        </figure>
-        <figure>
-          <img src="screens/lobby_desktop.png" alt="ChessX lobby" />
-          <figcaption>Lobby &amp; matchmaking</figcaption>
-        </figure>
-        <figure>
-          <img src="screens/decision_desktop.png" alt="Decision call overlay" />
-          <figcaption>Strategy calls mid-game</figcaption>
-        </figure>
-        <figure>
-          <img src="screens/database_openings_desktop.png" alt="Openings database" />
-          <figcaption>Openings database</figcaption>
-        </figure>
-      </div>
-    </section>
+    <section id="features">
+      <p class="section-kicker pixel">WHY CHESSX</p>
+      <h2 class="pixel">BUILT TO TEACH</h2>
+      <p class="lede">
+        ChessX wraps online chess in a training layer — objectives and their tasks,
+        quick checks, coaches and an opening book — so you learn while you play
+        real games.
+      </p>
 
-    <section id="download">
-      <h2 class="pixel">DOWNLOAD</h2>
-      <p>Pick your platform. Files come from GitHub Releases — no separate store.</p>
-      <div class="platforms" id="platforms">
-        <div class="plat">
-          <div class="name">macOS</div>
-          <div class="hint">Apple Silicon &amp; Intel · .dmg</div>
-          <a class="btn" data-suffix="-macos.dmg" href="https://github.com/xuhongkang/chessx/releases/latest">Get DMG</a>
+      <article class="feature" id="coaches">
+        <div class="copy">
+          <h3 class="pixel">01 · COACHES &amp; OBJECTIVES</h3>
+          <div class="pills">
+            <span class="pill">Gamified practice</span>
+            <span class="pill">Coach dialogue</span>
+            <span class="pill warn">Your moves, your plan</span>
+          </div>
+          <p>
+            Objectives are directions in learning — maneuvering, space, pawn
+            structure, initiative, attacking, defending, converting, piece
+            safety, endgames — and each coach trains its own two or three. A one-click quick check
+            every few moves (open or closed? where is their play coming from?)
+            picks the branch, and live tasks follow from the board: outposts,
+            bad bishops, entry squares, pawn breaks. You are still playing chess
+            — ChessX adds structure so you think in plans instead of drifting.
+          </p>
+          <p>
+            Coach dialogue talks <em>to you</em> about the position:
+            what the board is saying, trade-offs, and questions worth asking.
+            They teach ideas, not moves: the choices on the board stay yours.
+            The point is independent learning — understanding your position
+            better, game after game.
+          </p>
+          <div class="note">
+            <strong>Learning first:</strong> coaching is a study layer for
+            <em>you</em>. Online games still happen on Lichess / Chess.com under
+            their rules, and ChessX is built to support them as a place to learn.
+          </div>
         </div>
-        <div class="plat">
-          <div class="name">Windows</div>
-          <div class="hint">x64 · zip of the app folder</div>
-          <a class="btn" data-suffix="-windows-x64.zip" href="https://github.com/xuhongkang/chessx/releases/latest">Get ZIP</a>
+        <div class="media shot-stack pair">
+          <figure>
+            <img src="screens/quickcheck_desktop.png" alt="A one-click open-or-closed quick check in ChessX" />
+            <figcaption>Quick checks steer each objective mid-game</figcaption>
+          </figure>
+          <figure>
+            <img src="screens/game_desktop.png" alt="Objectives and live tasks during a ChessX practice game" />
+            <figcaption>Objectives, live tasks and the coach on the board</figcaption>
+          </figure>
         </div>
-        <div class="plat">
-          <div class="name">Linux</div>
-          <div class="hint">x64 · needs WPE WebKit (Debian 13+ / Fedora / Arch)</div>
-          <a class="btn" data-suffix="-linux-x64.tar.gz" href="https://github.com/xuhongkang/chessx/releases/latest">Get TAR</a>
+      </article>
+
+      <article class="feature reverse" id="online">
+        <div class="copy">
+          <h3 class="pixel">02 · ONLINE WITH REAL PEOPLE</h3>
+          <div class="pills">
+            <span class="pill">Lichess</span>
+            <span class="pill">Chess.com</span>
+            <span class="pill">Your board</span>
+          </div>
+          <p>
+            Practice partners are useful. Real opponents teach more. ChessX signs
+            you into Lichess or Chess.com through a secured local WebView flow,
+            then mirrors the live game onto the pixel board — clocks, seeks,
+            and moves included.
+          </p>
+          <p>
+            Credentials stay on your machine (OS keychain / secure storage).
+            ChessX does not ship your login to a ChessX server. The site you
+            already trust runs inside the app, and the pixel board stays in step
+            with it — your login goes to that site and nowhere else.
+          </p>
+          <div class="note">
+            <strong>How online works:</strong> local encrypted credential storage,
+            sign-in inside an embedded browser, a bridge that keeps the board in
+            step with the site. No
+            ChessX cloud account required for play.
+          </div>
         </div>
-        <div class="plat">
-          <div class="name">Android</div>
-          <div class="hint">arm64 APK · allow installs from files</div>
-          <a class="btn" data-suffix="-android-arm64.apk" href="https://github.com/xuhongkang/chessx/releases/latest">Get APK</a>
+        <div class="media shot-stack">
+          <figure>
+            <img src="screens/lobby_desktop.png" alt="ChessX lobby for online matchmaking" />
+            <figcaption>Lobby, ratings, and seek — then a real opponent</figcaption>
+          </figure>
+          <figure>
+            <img src="screens/home_desktop.png" alt="ChessX title screen" />
+            <figcaption>Pick platform, then play on your board</figcaption>
+          </figure>
         </div>
-      </div>
+      </article>
+
+      <article class="feature" id="database">
+        <div class="copy">
+          <h3 class="pixel">03 · DATABASE, BOOK &amp; REPLAY</h3>
+          <div class="pills">
+            <span class="pill">Opening book</span>
+            <span class="pill">Tags &amp; lines</span>
+            <span class="pill">Study offline</span>
+          </div>
+          <p>
+            Browse a local opening book with named lines, tags, and next-move
+            cards. Replay positions, compare plans for both colors, and carry
+            that vocabulary into live games — the same board language you see
+            during play.
+          </p>
+          <p>
+            Database tabs cover openings, keywords, objectives (with every branch
+            and task), grades, coaches, famous games and tips — and Playback
+            replays your games with their move grades, tactics, coach lines
+            and move sounds, plus more — a shared study surface so training material is not trapped
+            inside a single game session.
+          </p>
+        </div>
+        <div class="media">
+          <figure>
+            <img src="screens/database_openings_desktop.png" alt="ChessX openings database with book moves" />
+            <figcaption>Openings database — lines, tags, and book moves</figcaption>
+          </figure>
+        </div>
+      </article>
     </section>
 
     <section id="install">
+      <p class="section-kicker pixel">GET THE APP</p>
       <h2 class="pixel">INSTALL</h2>
-      <p>Unsigned desktop builds: your OS will warn once. That’s expected.</p>
-      <div class="steps">
-        <div class="step">
+      <p class="lede">
+        Choose your platform. ChessX is an independent open project with no
+        paid store listing or vendor signing budget — your OS will warn once
+        on first launch. That is expected for unsigned builds, not a sign of
+        malware. Credentials stay local.
+      </p>
+
+      <div class="platform-tabs" role="tablist" aria-label="Platform">
+        <button type="button" role="tab" id="tab-macos" aria-controls="panel-macos" aria-selected="true" data-platform="macos">macOS</button>
+        <button type="button" role="tab" id="tab-windows" aria-controls="panel-windows" aria-selected="false" data-platform="windows">Windows</button>
+        <button type="button" role="tab" id="tab-linux" aria-controls="panel-linux" aria-selected="false" data-platform="linux">Linux</button>
+        <button type="button" role="tab" id="tab-android" aria-controls="panel-android" aria-selected="false" data-platform="android">Android</button>
+      </div>
+
+      <div class="plat-panel active" id="panel-macos" role="tabpanel" aria-labelledby="tab-macos" data-platform="macos">
+        <div class="plat-head">
           <div>
-            <strong>Download</strong>
-            <span>Grab the file for your platform above (or from Releases).</span>
+            <div class="name">macOS</div>
+            <div class="hint">Apple Silicon &amp; Intel · disk image (.dmg)</div>
+          </div>
+          <a class="btn primary small" data-suffix="-macos.dmg" href="https://github.com/xuhongkang/chessx/releases/latest">Download DMG</a>
+        </div>
+        <div class="steps">
+          <div class="step">
+            <div>
+              <strong>Download the disk image</strong>
+              <span>Grab the latest <code>.dmg</code> from the button above (or GitHub Releases).</span>
+            </div>
+          </div>
+          <div class="step">
+            <div>
+              <strong>Drag ChessX into Applications</strong>
+              <span>Open the DMG. Drag the ChessX icon onto the Applications folder shortcut, then eject the disk image.</span>
+            </div>
+          </div>
+          <div class="step">
+            <div>
+              <strong>First open — Privacy &amp; Security</strong>
+              <span>
+                macOS will block an unsigned app the first time. Open
+                <strong>System Settings → Privacy &amp; Security</strong>, scroll to
+                the message about ChessX, and choose <strong>Open Anyway</strong>
+                (confirm again if asked). You can also right-click the app in
+                Finder → <strong>Open</strong>.
+              </span>
+            </div>
+          </div>
+          <div class="step">
+            <div>
+              <strong>Trust once, then play</strong>
+              <span>
+                The warning appears because this is an independent project without
+                a paid vendor signing setup — not because ChessX installs malware.
+                After you allow it once, normal launches work. Logins are stored
+                only in your Mac’s secure storage and are not sent to any ChessX server.
+              </span>
+            </div>
           </div>
         </div>
-        <div class="step">
+        <p class="disclaimer">
+          <strong>Optional terminal clear:</strong>
+          <code>xattr -dr com.apple.quarantine /Applications/ChessX.app</code>
+          removes the quarantine flag if Finder still refuses to open the app.
+        </p>
+      </div>
+
+      <div class="plat-panel" id="panel-windows" role="tabpanel" aria-labelledby="tab-windows" data-platform="windows" hidden>
+        <div class="plat-head">
           <div>
-            <strong>macOS</strong>
-            <span>Open the DMG, drag ChessX to Applications. First launch: right-click → Open (or clear quarantine with <code>xattr -dr com.apple.quarantine /Applications/ChessX.app</code>).</span>
+            <div class="name">Windows</div>
+            <div class="hint">x64 · zip of the app folder · WebView2</div>
+          </div>
+          <a class="btn primary small" data-suffix="-windows-x64.zip" href="https://github.com/xuhongkang/chessx/releases/latest">Download ZIP</a>
+        </div>
+        <div class="steps">
+          <div class="step">
+            <div>
+              <strong>Download and unzip</strong>
+              <span>Get the Windows zip, extract it somewhere permanent (e.g. Documents or a folder you control).</span>
+            </div>
+          </div>
+          <div class="step">
+            <div>
+              <strong>Run chessx.exe</strong>
+              <span>Open the extracted folder and launch <code>chessx.exe</code>. Windows 11 / recent Windows 10 already include WebView2; install the WebView2 runtime if prompted.</span>
+            </div>
+          </div>
+          <div class="step">
+            <div>
+              <strong>SmartScreen warning</strong>
+              <span>
+                Microsoft Defender SmartScreen may say Windows protected your PC
+                because the build is not from a paid publisher certificate.
+                Click <strong>More info</strong>, then <strong>Run anyway</strong>.
+              </span>
+            </div>
+          </div>
+          <div class="step">
+            <div>
+              <strong>Local and private</strong>
+              <span>
+                Same story as macOS: unsigned ≠ unsafe here. Credentials stay in
+                local secure storage on your PC. ChessX does not phone home with
+                your Lichess or Chess.com password.
+              </span>
+            </div>
           </div>
         </div>
-        <div class="step">
+      </div>
+
+      <div class="plat-panel" id="panel-linux" role="tabpanel" aria-labelledby="tab-linux" data-platform="linux" hidden>
+        <div class="plat-head">
           <div>
-            <strong>Windows</strong>
-            <span>Unzip, run <code>chessx.exe</code>. If SmartScreen appears: More info → Run anyway.</span>
+            <div class="name">Linux</div>
+            <div class="hint">x64 · beta · needs WPE WebKit</div>
+          </div>
+          <a class="btn primary small" data-suffix="-linux-x64.tar.gz" href="https://github.com/xuhongkang/chessx/releases/latest">Download TAR</a>
+        </div>
+        <div class="steps">
+          <div class="step">
+            <div>
+              <strong>Install WPE WebKit</strong>
+              <span>
+                Online play needs WPE. Debian 13+:
+                <code>sudo apt install libwpewebkit-2.0-1 libwpebackend-fdo-1.0-1</code>
+                · Fedora: <code>sudo dnf install wpewebkit</code>
+                · Arch: <code>sudo pacman -S wpewebkit</code>.
+                Ubuntu 24.04 does not ship WPE, so the release build won’t run there.
+              </span>
+            </div>
+          </div>
+          <div class="step">
+            <div>
+              <strong>Extract and run</strong>
+              <span>Unpack the <code>.tar.gz</code>, then run <code>bundle/chessx</code> from the extracted tree.</span>
+            </div>
+          </div>
+          <div class="step">
+            <div>
+              <strong>Desktop “unknown app” prompts</strong>
+              <span>
+                Some desktops warn about unmarked binaries. Allow the executable
+                once (or mark it executable with <code>chmod +x</code>). This is an
+                independent release artifact, not a distro package.
+              </span>
+            </div>
           </div>
         </div>
-        <div class="step">
+      </div>
+
+      <div class="plat-panel" id="panel-android" role="tabpanel" aria-labelledby="tab-android" data-platform="android" hidden>
+        <div class="plat-head">
           <div>
-            <strong>Linux</strong>
-            <span>Install WPE WebKit, extract the archive, run <code>bundle/chessx</code>. Ubuntu 24.04 does not ship WPE.</span>
+            <div class="name">Android</div>
+            <div class="hint">arm64 APK · sideload</div>
           </div>
+          <a class="btn primary small" data-suffix="-android-arm64.apk" href="https://github.com/xuhongkang/chessx/releases/latest">Download APK</a>
         </div>
-        <div class="step">
-          <div>
-            <strong>Android</strong>
-            <span>Open the APK from Files and allow install from that source.</span>
+        <div class="steps">
+          <div class="step">
+            <div>
+              <strong>Download the APK</strong>
+              <span>Save the arm64 APK from Releases onto your phone.</span>
+            </div>
           </div>
-        </div>
-        <div class="step">
-          <div>
-            <strong>In-app updates</strong>
-            <span>Later builds can check Releases from the download button next to the audio controls.</span>
+          <div class="step">
+            <div>
+              <strong>Allow install from Files</strong>
+              <span>
+                Open the APK from your Files / Downloads app. Android will ask to
+                allow installs from that source — turn it on for this install.
+              </span>
+            </div>
+          </div>
+          <div class="step">
+            <div>
+              <strong>Unknown-app warning</strong>
+              <span>
+                Play Protect may warn because the APK is not from the Play Store
+                (no paid store listing). Confirm the install if you trust this
+                project’s GitHub release. Credentials remain on-device.
+              </span>
+            </div>
           </div>
         </div>
       </div>
     </section>
 
     <footer>
-      ChessX is open on
+      ChessX is open source (GPL-3.0) on
       <a href="https://github.com/xuhongkang/chessx">GitHub</a>.
-      Screenshots are from the app; downloads are GitHub Release assets.
+      Downloads are GitHub Release assets. Screenshots are from the live app.
+      Online games follow the Lichess and Chess.com terms of service.
     </footer>
   </div>
 
+  <script type="application/json" id="release-data">null</script>
   <script>
-    (async () => {
-      const meta = document.getElementById("release-meta");
-      const primary = document.getElementById("download-primary");
-      try {
-        const res = await fetch(
-          "https://api.github.com/repos/xuhongkang/chessx/releases/latest",
-          {
-            headers: {
-              Accept: "application/vnd.github+json",
-              "User-Agent": "ChessX-Pages/1.0",
-            },
-          }
-        );
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        const data = await res.json();
-        const tag = String(data.tag_name || "").replace(/^v/, "");
-        const assets = Array.isArray(data.assets) ? data.assets : [];
-        meta.textContent = tag
-          ? "Latest release: v" + tag
-          : "Latest release on GitHub";
-        if (data.html_url) primary.href = data.html_url;
+    (function () {
+      const tabs = Array.from(document.querySelectorAll(".platform-tabs [role='tab']"));
+      const panels = Array.from(document.querySelectorAll(".plat-panel"));
 
-        const ua = navigator.userAgent;
-        let prefer = "-macos.dmg";
-        if (/Windows/i.test(ua)) prefer = "-windows-x64.zip";
-        else if (/Android/i.test(ua)) prefer = "-android-arm64.apk";
-        else if (/Linux/i.test(ua)) prefer = "-linux-x64.tar.gz";
-
-        const bySuffix = (suffix) =>
-          assets.find((a) => String(a.name || "").endsWith(suffix));
-
-        document.querySelectorAll("a[data-suffix]").forEach((a) => {
-          const hit = bySuffix(a.dataset.suffix);
-          if (hit && hit.browser_download_url) {
-            a.href = hit.browser_download_url;
-            a.textContent = "Download " + (hit.name || "").replace(/^ChessX-/, "");
-          }
+      function selectPlatform(id) {
+        tabs.forEach((tab) => {
+          const on = tab.dataset.platform === id;
+          tab.setAttribute("aria-selected", on ? "true" : "false");
         });
-
-        const preferred = bySuffix(prefer);
-        if (preferred && preferred.browser_download_url) {
-          primary.href = preferred.browser_download_url;
-          primary.textContent = "Download " + preferred.name.replace(/^ChessX-/, "");
-        }
-      } catch (e) {
-        meta.innerHTML =
-          '<span class="err">Could not load release info — use the GitHub Releases page.</span>';
+        panels.forEach((panel) => {
+          const on = panel.dataset.platform === id;
+          panel.classList.toggle("active", on);
+          panel.hidden = !on;
+        });
       }
+
+      tabs.forEach((tab) => {
+        tab.addEventListener("click", () => selectPlatform(tab.dataset.platform));
+      });
+
+      const ua = navigator.userAgent;
+      let initial = "macos";
+      if (/Windows/i.test(ua)) initial = "windows";
+      else if (/Android/i.test(ua)) initial = "android";
+      else if (/Linux/i.test(ua)) initial = "linux";
+      selectPlatform(initial);
+
+      // Filled in by tool/build_site.py when the site is published; null when
+      // previewing docs/ directly, which keeps the links on the Releases page.
+      const release = JSON.parse(document.getElementById("release-data").textContent);
+      const assets = (release && release.assets) || [];
+      const preferMap = {
+        macos: "-macos.dmg",
+        windows: "-windows-x64.zip",
+        linux: "-linux-x64.tar.gz",
+        android: "-android-arm64.apk",
+      };
+      const preferred = assets.find((a) => a.name.endsWith(preferMap[initial]));
+      if (preferred) document.getElementById("download-primary").href = preferred.url;
     })();
   </script>
 </body>

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chessx/automation/adapters/platform_adapter.dart';
 import 'package:chessx/game/game_session.dart';
+import 'package:chessx/tactics/position_grade.dart';
 
 import '../support/fake_session.dart';
 
@@ -18,6 +19,42 @@ void main() {
     expect(h.session.isPlayerToMove, isTrue);
     await h.session.onDragDrop('e7', 'e5');
     expect(h.adapter.played, ['e7e5']);
+    await h.dispose();
+  });
+
+  test(
+    'accuracy scores only the player\'s moves; a blunder drops it',
+    () async {
+      final h = await SessionHarness.start();
+      await h.emit(const SideEvent(playerWhite: true));
+      expect(h.session.accuracy.tracker, isNull);
+
+      await h.play(['e4']);
+      expect(h.session.accuracy.tracker!.moves, 1);
+      expect(
+        h.session.accuracyGrade!.index,
+        lessThanOrEqualTo(PositionGrade.b.index),
+      );
+
+      await h.play(['Nf6']);
+      expect(h.session.accuracy.tracker!.moves, 1, reason: 'their move');
+
+      await h.play(['Qg4']);
+      expect(h.session.accuracy.tracker!.moves, 2);
+      expect(
+        h.session.accuracyGrade!.index,
+        greaterThan(PositionGrade.b.index),
+        reason: 'hangs the queen',
+      );
+      await h.dispose();
+    },
+  );
+
+  test('online games keep the accuracy letter for the end', () async {
+    final h = await SessionHarness.start(platform: ChessPlatform.lichess);
+    expect(h.session.accuracyHidden, isTrue);
+    await h.emit(const GameOverEvent(result: '1-0'));
+    expect(h.session.accuracyHidden, isFalse);
     await h.dispose();
   });
 
@@ -81,6 +118,63 @@ void main() {
     await h.session.onDragDrop('e7', 'e5');
     await h.emit(const MovesEvent(moves: ['e4'], url: 'test://game'));
     expect(h.session.sanMoves, ['e4', 'e5']);
+    await h.dispose();
+  });
+
+  test(
+    "a move list behind the site's position still shows whose turn",
+    () async {
+      final h = await SessionHarness.start(platform: ChessPlatform.lichess);
+      await h.emit(const SideEvent(playerWhite: false));
+      // List stops at 1.e4 e5 but the live position is after 2.Nf3.
+      await h.emit(
+        const MovesEvent(
+          moves: ['e4', 'e5'],
+          url: 'test://game',
+          fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 0 2',
+        ),
+      );
+      expect(h.session.isPlayerToMove, isTrue);
+      await h.session.onDragDrop('b8', 'c6');
+      expect(h.adapter.played, ['b8c6']);
+      await h.dispose();
+    },
+  );
+
+  test(
+    "the opponent's reply is not hidden by the player's pending move",
+    () async {
+      final h = await SessionHarness.start(platform: ChessPlatform.lichess);
+      await h.emit(const SideEvent(playerWhite: false));
+      await h.emit(const MovesEvent(moves: ['e4'], url: 'test://game'));
+      await h.session.onDragDrop('e7', 'e5');
+      // Same short list, but the live position already has 1...e5 2.Nf3.
+      await h.emit(
+        const MovesEvent(
+          moves: ['e4'],
+          url: 'test://game',
+          fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 0 2',
+        ),
+      );
+      expect(h.session.isPlayerToMove, isTrue);
+      await h.dispose();
+    },
+  );
+
+  test('an unconfirmed move is taken back on the next site list', () async {
+    final h = await SessionHarness.start(platform: ChessPlatform.lichess);
+    await h.emit(const SideEvent(playerWhite: false));
+    await h.emit(const MovesEvent(moves: ['e4'], url: 'test://game'));
+    await h.session.onDragDrop('e7', 'e5');
+    await h.emit(
+      const AdapterErrorEvent(
+        code: 'move_unconfirmed',
+        message: 'Lichess did not take that move. Try it again.',
+      ),
+    );
+    await h.emit(const MovesEvent(moves: ['e4'], url: 'test://game'));
+    expect(h.session.sanMoves, ['e4']);
+    expect(h.session.isPlayerToMove, isTrue);
     await h.dispose();
   });
 

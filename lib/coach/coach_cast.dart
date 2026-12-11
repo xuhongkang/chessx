@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'package:chessx/objectives/models.dart';
+import 'package:chessx/objectives/objective_defs.dart';
 import 'package:chessx/ui/theme/app_colors.dart';
 
 /// Moments a coach may react to. Lines are rationed per game.
@@ -18,35 +18,13 @@ enum CoachCue {
   ahead,
   behind,
   objective,
-  challengeDone,
   idle,
   win,
   loss,
   draw,
 }
 
-/// A small per-coach goal for the game, judged from [CoachStats].
-enum CoachChallenge {
-  castleEarly('Castle by move 10'),
-  keepQueen('Keep your queen to move 20'),
-  noBlunders('No blunders (??) for 15 moves'),
-  developFast('All four minors out by move 12'),
-  bookFive('Play 5 book moves'),
-  spotTactic('Land a tactic (fork, pin, skewer…)'),
-  reachA('Reach an A position'),
-  fiveChecks('Give 5 checks'),
-  findFork('Find a fork'),
-  boldSac('Play a sacrifice (!! or !?)'),
-  fourObjectives('Complete 4 objectives'),
-  cleanTwenty('No mistakes (? or ??) for 20 moves'),
-  bookEight('Stay in book for 8 moves'),
-  greatMove('Play a ! move');
-
-  const CoachChallenge(this.label);
-  final String label;
-}
-
-/// How deep a coach goes: their words, and which calls they bring up.
+/// How deep a coach goes: their words, and how many board facts they show.
 enum CoachLevel {
   beginner('Use simple everyday words. Avoid chess jargon.'),
   club('Plain chess words are fine.'),
@@ -70,7 +48,11 @@ enum CoachId {
     title: 'Mr. Lee',
     role: 'Retired engineer, park regular',
     accent: PixelPalette.orange,
-    elo: (0, 1000),
+    objectives: [
+      Objective.fundamentals,
+      Objective.pieceSafety,
+      Objective.defending,
+    ],
     blurb:
         'Patient and soft-spoken. Has kept a notebook of every park game '
         'he has played for forty years.',
@@ -78,20 +60,13 @@ enum CoachId {
         'A patient, soft-spoken retired engineer in his seventies. Short, '
         'kind sentences. Compares moves to fixing things: loose bolts, '
         'load-bearing walls, measuring twice. Small dry jokes. Never rushes.',
-    calls: [
-      QuestId.kingHome,
-      QuestId.pieceToFix,
-      QuestId.trapAwareness,
-      QuestId.rookPlan,
-    ],
-    challenges: [CoachChallenge.castleEarly, CoachChallenge.keepQueen],
   ),
   mia(
     level: CoachLevel.beginner,
     title: 'Mia',
     role: 'Ex-school champion, now in college',
     accent: PixelPalette.red,
-    elo: (600, 1300),
+    objectives: [Objective.pieceSafety, Objective.attacking],
     blurb:
         'Competitive, teasing, always on your side. Hates sloppy blunders '
         'more than losing.',
@@ -99,141 +74,95 @@ enum CoachId {
         'A quick-witted college student who used to captain her school '
         'team. Teasing but supportive, casual and a little sarcastic, very '
         'competitive. Talks like she is texting a friend.',
-    calls: [
-      QuestId.chooseStance,
-      QuestId.trapAwareness,
-      QuestId.kingHome,
-      QuestId.strategicSquares,
-    ],
-    challenges: [CoachChallenge.noBlunders, CoachChallenge.developFast],
   ),
   leo(
     level: CoachLevel.beginner,
     title: 'Leo',
     role: 'Chess club classmate',
     accent: PixelPalette.sky,
-    elo: (500, 1200),
+    objectives: [Objective.fundamentals, Objective.initiative],
     blurb: 'Watches too many chess videos. Excited about everything.',
     voice:
         'An excitable teen classmate who watches chess videos. Exclamation '
         'marks, fun facts, gets ahead of himself.',
-    calls: [
-      QuestId.trapAwareness,
-      QuestId.kingHome,
-      QuestId.chooseStance,
-      QuestId.rookPlan,
-    ],
-    challenges: [CoachChallenge.bookFive, CoachChallenge.spotTactic],
   ),
   priya(
     level: CoachLevel.club,
     title: 'Priya',
     role: 'Former state champion, now teaches',
     accent: PixelPalette.lime,
-    elo: (800, 1600),
+    objectives: [
+      Objective.maneuvering,
+      Objective.pawnStructure,
+      Objective.coordination,
+    ],
     blurb: 'Warm but exacting. Wants a reason behind every move.',
     voice:
         'A warm, exacting chess teacher and former state champion. Direct '
         'and organized, asks "why?" a lot, praises good reasoning, has no '
         'patience for careless moves.',
-    calls: [
-      QuestId.pieceToFix,
-      QuestId.strategicSquares,
-      QuestId.openOrClosed,
-      QuestId.endgamePlan,
-    ],
-    challenges: [CoachChallenge.spotTactic, CoachChallenge.fourObjectives],
   ),
   viktor(
     level: CoachLevel.club,
     title: 'Viktor',
     role: 'Club rival',
     accent: PixelPalette.green,
-    elo: (1100, 1700),
+    objectives: [Objective.space, Objective.initiative, Objective.advantage],
     blurb: 'Backhanded compliments. Secretly wants you to win.',
     voice: 'A smug club rival. Dry, backhanded, secretly rooting for you.',
-    calls: [
-      QuestId.openOrClosed,
-      QuestId.pawnBreak,
-      QuestId.strategicSquares,
-      QuestId.chooseStance,
-    ],
-    challenges: [CoachChallenge.reachA, CoachChallenge.fiveChecks],
   ),
   dre(
     level: CoachLevel.club,
     title: 'Dre',
     role: 'Blitz regular at the park',
     accent: PixelPalette.coin,
-    elo: (1200, 1900),
+    objectives: [
+      Objective.initiative,
+      Objective.attacking,
+      Objective.defending,
+    ],
     blurb: 'Quick hands, quicker jokes. Lives for traps and sacrifices.',
     voice:
         'A confident, playful blitz player. Short punchy sentences, loves '
         'traps, tempo and sacrifices, treats the clock like a weapon. '
         'Cocky, never mean.',
-    calls: [
-      QuestId.chooseStance,
-      QuestId.trapAwareness,
-      QuestId.pawnBreak,
-      QuestId.kingHome,
-    ],
-    challenges: [CoachChallenge.findFork, CoachChallenge.boldSac],
   ),
   karim(
     level: CoachLevel.club,
     title: 'Karim',
     role: 'Café owner who hosts chess night',
     accent: PixelPalette.white,
-    elo: (1300, 2000),
+    objectives: [Objective.maneuvering, Objective.advantage, Objective.endgame],
     blurb: 'Easygoing, laughs a lot, quietly brilliant at rook endings.',
     voice:
         'An easygoing café owner who hosts chess night. Relaxed, laughs '
         'easily, patient. Nudges you toward simple trades and endgames and '
         'talks about rooks like old friends.',
-    calls: [
-      QuestId.rookPlan,
-      QuestId.endgamePlan,
-      QuestId.openOrClosed,
-      QuestId.pieceToFix,
-    ],
-    challenges: [CoachChallenge.reachA, CoachChallenge.bookFive],
   ),
   ruth(
     level: CoachLevel.club,
     title: 'Coach Ruth',
     role: 'Retired club coach',
     accent: PixelPalette.cyan,
-    elo: (900, 1800),
+    objectives: [
+      Objective.fundamentals,
+      Objective.pieceSafety,
+      Objective.coordination,
+    ],
     blurb: 'Fundamentals, checklists, calm. Proud of steady play.',
     voice: 'A calm retired club coach. Checklists and fundamentals.',
-    calls: [
-      QuestId.kingHome,
-      QuestId.pieceToFix,
-      QuestId.openOrClosed,
-      QuestId.rookPlan,
-      QuestId.endgamePlan,
-    ],
-    challenges: [CoachChallenge.fourObjectives, CoachChallenge.cleanTwenty],
   ),
   volkov(
     level: CoachLevel.advanced,
     title: 'GM Volkov',
     role: 'Retired grandmaster',
     accent: PixelPalette.mist,
-    elo: (1700, 3000),
+    objectives: [Objective.space, Objective.pawnStructure, Objective.endgame],
     blurb: 'Grumpy, by the book, quotes old games. Praise is rare.',
     voice:
         'A grumpy, demanding retired grandmaster. Terse, dry, plain '
         'English. Quotes Botvinnik, Tal, Capablanca. Praise is rare and '
         'short.',
-    calls: [
-      QuestId.pawnBreak,
-      QuestId.strategicSquares,
-      QuestId.openOrClosed,
-      QuestId.rookPlan,
-      QuestId.endgamePlan,
-    ],
-    challenges: [CoachChallenge.bookEight, CoachChallenge.greatMove],
   );
 
   const CoachId({
@@ -241,11 +170,9 @@ enum CoachId {
     required this.title,
     required this.role,
     required this.accent,
-    required this.elo,
+    required this.objectives,
     required this.blurb,
     required this.voice,
-    required this.calls,
-    required this.challenges,
   });
 
   final CoachLevel level;
@@ -253,27 +180,15 @@ enum CoachId {
   final String role;
   final Color accent;
 
-  /// Rating band this coach suits (a suggestion, never enforced).
-  final (int, int) elo;
+  /// The objectives this coach trains: two or three, a set no other coach
+  /// shares. These are the game's objectives.
+  final List<Objective> objectives;
   final String blurb;
 
   /// How they talk, for the dialogue writer.
   final String voice;
-  final List<CoachChallenge> challenges;
-
-  /// The calls this coach brings up, in shelf order. Lower-rated coaches
-  /// talk about king safety and traps; stronger ones about structure.
-  final List<QuestId> calls;
 
   String get sprite => 'coach_$name';
-
-  bool suits(int rating) => rating >= elo.$1 && rating <= elo.$2;
-
-  String get eloLabel => elo.$1 == 0
-      ? 'UNDER ${elo.$2}'
-      : elo.$2 >= 3000
-      ? '${elo.$1}+'
-      : '${elo.$1}–${elo.$2}';
 
   static CoachId? byName(String? name) =>
       CoachId.values.where((c) => c.name == name).firstOrNull;
@@ -306,8 +221,7 @@ enum CoachId {
 }
 
 /// Hand-written lines, always said to the player ("you") about the
-/// opponent ("they"). `{tactic}` is filled in for [CoachCue.tactic],
-/// `{challenge}` for [CoachCue.challengeDone].
+/// opponent ("they"). `{tactic}` is filled in for [CoachCue.tactic].
 const coachLines = <CoachId, Map<CoachCue, List<String>>>{
   CoachId.lee: {
     CoachCue.start: [
@@ -373,11 +287,6 @@ const coachLines = <CoachId, Map<CoachCue, List<String>>>{
       'One more thing done. Step by step.',
       'Another part in place. The machine is coming together.',
       'Done. I will write that down.',
-    ],
-    CoachCue.challengeDone: [
-      'You did it: {challenge}! Into the notebook.',
-      '{challenge}. You kept your promise to the board.',
-      'There it is: {challenge}. Nicely done.',
     ],
     CoachCue.idle: [
       'Check what every piece is doing. Like checking every bolt.',
@@ -462,11 +371,6 @@ const coachLines = <CoachId, Map<CoachCue, List<String>>>{
       'Goal done. Little by little.',
       'Okay, the plan\'s working. Keep going.',
     ],
-    CoachCue.challengeDone: [
-      '{challenge}, done. Okay, I\'m impressed.',
-      'You actually did it: {challenge}. Proud of you. Don\'t tell anyone.',
-      '{challenge}. Called it. Kind of.',
-    ],
     CoachCue.idle: [
       'I used to win this tournament in my sleep. Just saying.',
       'Focus. I can literally see you thinking about snacks.',
@@ -546,14 +450,9 @@ const coachLines = <CoachId, Map<CoachCue, List<String>>>{
       'Okay, down material. Look for tricks! Checks! Anything!',
     ],
     CoachCue.objective: [
-      'Objective done! Plan in action!',
+      'Task done! Plan in action!',
       'Another goal done! You\'re like a real tournament player!',
       'Plan complete! Next plan!',
-    ],
-    CoachCue.challengeDone: [
-      'Challenge complete: {challenge}! Achievement get!',
-      '{challenge}! That\'s going on the club board!',
-      'Achievement unlocked: {challenge}!',
     ],
     CoachCue.idle: [
       'Did you finish the homework? I did mine during blitz.',
@@ -638,11 +537,6 @@ const coachLines = <CoachId, Map<CoachCue, List<String>>>{
       'Done. You see what a plan does?',
       'Good. That\'s one less problem on the board.',
     ],
-    CoachCue.challengeDone: [
-      '{challenge}! Gold star, and I don\'t give many.',
-      '{challenge}. Exactly what I asked for.',
-      'That\'s {challenge}. Good. Now do it every game.',
-    ],
     CoachCue.idle: [
       'Find your laziest piece. That one needs a job.',
       'What is their threat? Say it out loud if you have to.',
@@ -725,11 +619,6 @@ const coachLines = <CoachId, Map<CoachCue, List<String>>>{
       'Following a plan for once. Noted.',
       'A plan that worked. Mark the date.',
       'Look at you, being strategic.',
-    ],
-    CoachCue.challengeDone: [
-      '{challenge}. Huh. I didn\'t think you would.',
-      '{challenge}. Fine. That counts.',
-      'You finished {challenge}. Don\'t make it weird.',
     ],
     CoachCue.idle: [
       'My rating went up 40 this week. Just mentioning it.',
@@ -814,11 +703,6 @@ const coachLines = <CoachId, Map<CoachCue, List<String>>>{
       'Plan\'s done. Next.',
       'Good. Stack those wins.',
     ],
-    CoachCue.challengeDone: [
-      '{challenge}! Told you that would work.',
-      '{challenge}. Smooth work.',
-      'Got {challenge} done. Easy money.',
-    ],
     CoachCue.idle: [
       'Clock\'s a piece too. Use it.',
       'I once won a game with eight seconds left and no queen. True story.',
@@ -902,11 +786,6 @@ const coachLines = <CoachId, Map<CoachCue, List<String>>>{
       'Ha, done. You\'re following the plan nicely.',
       'Good. One step at a time.',
     ],
-    CoachCue.challengeDone: [
-      '{challenge}! Next coffee is on me.',
-      'You did it: {challenge}! Dessert\'s on me.',
-      '{challenge}. Nice work, really.',
-    ],
     CoachCue.idle: [
       'Rooks are lazy all game, then they win it at the end.',
       'Look for the open file. Rooks love an open road.',
@@ -986,14 +865,9 @@ const coachLines = <CoachId, Map<CoachCue, List<String>>>{
       'Down. Keep calm. Most games swing more than once.',
     ],
     CoachCue.objective: [
-      'Objective done. That\'s how a plan should look.',
+      'Task done. That\'s how a plan should look.',
       'Good. Tick, and on to the next goal.',
-      'Another objective done. Steady.',
-    ],
-    CoachCue.challengeDone: [
-      '{challenge}, complete. Well done.',
-      'Challenge met: {challenge}. Good discipline.',
-      '{challenge}. That\'s the habit we want.',
+      'Another task done. Steady.',
     ],
     CoachCue.idle: [
       'Sit on your hands for a second. Then move.',
@@ -1077,11 +951,6 @@ const coachLines = <CoachId, Map<CoachCue, List<String>>>{
       'Plan, executed. Nimzowitsch would approve. Grudgingly.',
       'Plan completed. Now another.',
       'Good. Strategy before tactics.',
-    ],
-    CoachCue.challengeDone: [
-      '{challenge}. Not bad. Not bad at all.',
-      '{challenge}. Adequate.',
-      '{challenge}. You may be improving.',
     ],
     CoachCue.idle: [
       'In my day we analyzed adjourned games all night.',

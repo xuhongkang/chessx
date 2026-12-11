@@ -3,7 +3,7 @@
 
 Usage: python3 tool/gen_sprites.py
 
-Reads tool/sprites/{pieces,badges,relics,emblems,marks}.txt and writes
+Reads tool/sprites/{pieces,badges,relics,emblems,objectives,marks}.txt and writes
 assets/pieces/{w,b}{P,N,B,R,Q,K}.svg, assets/badges/<name>.svg and
 lib/ui/arcade/px_sprites.g.dart (ARGB pixel data the app rasterizes with
 nearest-neighbor scaling so pixels stay crisp at any size).
@@ -52,7 +52,10 @@ def parse_sheet(path: pathlib.Path) -> list[tuple[str, list[str]]]:
     rows: list[str] = []
     for raw in path.read_text().splitlines():
         line = raw.rstrip()
-        if line.startswith("#") and header is None and not rows:
+        # Art rows never contain spaces, so "# ..." is always a comment.
+        if line.startswith("# ") or (
+            line.startswith("#") and header is None and not rows
+        ):
             continue
         if line.startswith("@"):
             if header is not None:
@@ -307,7 +310,11 @@ def main() -> None:
             path.write_text(svg(px, PIECE_GRID))
             print("wrote", path.relative_to(ROOT))
 
-    relic_sheets = [SPRITES / "relics.txt", SPRITES / "emblems.txt"]
+    relic_sheets = [
+        SPRITES / "relics.txt",
+        SPRITES / "emblems.txt",
+        SPRITES / "objectives.txt",
+    ]
     for header, rows in (s for sheet in relic_sheets for s in parse_sheet(sheet)):
         name, primary, secondary = header.split()
         bottom = RELIC_GRID - 3 - (RELIC_GRID - 4 - len(rows)) // 2

@@ -15,13 +15,13 @@ import 'package:chessx/practice/opponent_director.dart';
 import 'package:chessx/practice/practice_opponents.dart';
 import 'package:chessx/practice/practice_progress.dart';
 import 'package:chessx/engine/stockfish_analyst.dart';
+import 'package:chessx/game/accuracy_watch.dart';
 import 'package:chessx/engine/practice_difficulty.dart';
 import 'package:chessx/game/game_phase.dart';
 import 'package:chessx/history/game_history.dart';
 import 'package:chessx/history/game_record.dart';
 import 'package:chessx/keywords/keyword_definition.dart';
 import 'package:chessx/keywords/keyword_registry.dart';
-import 'package:chessx/objectives/call_reader.dart';
 import 'package:chessx/objectives/models.dart';
 import 'package:chessx/objectives/objectives_controller.dart';
 import 'package:chessx/objectives/objectives_store.dart';
@@ -93,7 +93,7 @@ class GameSession extends ChangeNotifier {
 
   void selectPracticeOpponent(PracticeOpponent o) {
     AppSettings.instance.update(opponent: o.name);
-    selectPracticeDifficulty(o.difficulty);
+    selectPracticeDifficulty(o.difficulty, elo: o.elo);
   }
 
   /// Full-strength engine reads for the coach (desktop only).
@@ -107,7 +107,11 @@ class GameSession extends ChangeNotifier {
 
   SessionPhase phase = SessionPhase.idle;
   PlayerProfile? profile;
+
+  /// Ratings are being read from the site (the lobby shows a loader).
+  bool readingRatings = false;
   String? errorMessage;
+
   /// Shown on the sign-in screen while the site web view is working.
   String? authStatus;
   TimeControlOption? selectedTimeControl;
@@ -117,6 +121,7 @@ class GameSession extends ChangeNotifier {
   final ch.Chess chess = ch.Chess();
   List<String> sanMoves = [];
   DateTime? _lastLocalMoveAt;
+  String? _fenBeforeLocalMove;
   List<String> uciMoves = [];
   String whiteClock = '--:--';
   String blackClock = '--:--';
@@ -144,11 +149,18 @@ class GameSession extends ChangeNotifier {
   /// Grade + tactics per ply index, filled in as moves arrive.
   final Map<int, MoveInsight> insights = {};
 
-  /// Static evaluation of the current position (centipawns, White's side)
-  /// and of the one before it, for the trend arrow.
+  /// Static evaluation of the current position (centipawns, White's side).
   int? positionEval;
-  int? previousEval;
   String? _evalFen;
+
+  /// The player's running accuracy this game.
+  late final AccuracyWatch accuracy = AccuracyWatch(
+    analyst: PositionAnalyst.platform(),
+    onChange: () {
+      if (!_disposed) notifyListeners();
+    },
+  );
+  bool _disposed = false;
 
   /// Letter grade of the position for the player.
   PositionGrade? get playerGrade {
@@ -157,14 +169,18 @@ class GameSession extends ChangeNotifier {
     return PositionGrade.fromCentipawns(orientationWhite ? cp : -cp);
   }
 
-  /// +1 improving, -1 worsening, 0 steady (from the player's side).
-  int get gradeTrend {
-    final now = positionEval;
-    final before = previousEval;
-    if (now == null || before == null) return 0;
-    final delta = (now - before) * (orientationWhite ? 1 : -1);
-    return delta >= 60 ? 1 : (delta <= -60 ? -1 : 0);
+  /// Letter for the player's running accuracy; null before a scored move.
+  PositionGrade? get accuracyGrade {
+    final t = accuracy.tracker;
+    return t == null ? null : PositionGrade.fromAccuracy(t.score);
   }
+
+  /// Online games keep the accuracy letter for the end unless the player
+  /// opted to see it live.
+  bool get accuracyHidden =>
+      !adapter.platform.isPractice &&
+      gameResult == null &&
+      !AppSettings.instance.liveAccuracyOnline;
 
   MoveInsight? get lastInsight =>
       uciMoves.isEmpty ? null : insights[uciMoves.length - 1];
@@ -181,11 +197,11 @@ class GameSession extends ChangeNotifier {
     return chess.turn == playerColor;
   }
 
-  void selectPracticeDifficulty(PracticeDifficulty difficulty) {
+  void selectPracticeDifficulty(PracticeDifficulty difficulty, {int? elo}) {
     practiceDifficulty = difficulty;
     final a = adapter;
     if (a is MockDomAdapter) {
-      a.setDifficulty(difficulty);
+      a.setDifficulty(difficulty, elo: elo);
     }
     notifyListeners();
   }
@@ -236,7 +252,7 @@ class GameSession extends ChangeNotifier {
         );
         objectives
           ..level = who?.level ?? CoachLevel.forRating(practiceDifficulty.elo)
-          ..callSet = callsFor(who, objectives.level);
+          ..trained = objectivesFor(who, objectives.level);
         // ignore: discarded_futures
         objectives.beginGame().then((_) {
           _refreshOpeningsAndObjectives();
@@ -265,6 +281,8 @@ class GameSession extends ChangeNotifier {
         notifyListeners();
       case AdapterErrorEvent(:final message, :final code):
         errorMessage = message;
+        // The site never took the move: let its next list take it back.
+        if (code == 'move_unconfirmed') _lastLocalMoveAt = null;
         if (code == 'time_control_missing' ||
             code == 'login_fields_missing' ||
             code == 'not_logged_in') {
@@ -296,12 +314,16 @@ class GameSession extends ChangeNotifier {
     }
 
     // The site can repeat its list before it has taken the move the player
-    // just made; don't take that move back.
+    // just made (the bridge retries for a few seconds); don't take that move
+    // back unless the site's position has moved on.
     final last = _lastLocalMoveAt;
+    final before = _fenBeforeLocalMove;
     if (last != null &&
-        DateTime.now().difference(last) < const Duration(seconds: 3) &&
+        DateTime.now().difference(last) < const Duration(seconds: 6) &&
         current.isNotEmpty &&
-        listEquals(cleanedIncoming, current.sublist(0, current.length - 1))) {
+        listEquals(cleanedIncoming, current.sublist(0, current.length - 1)) &&
+        (siteFen == null ||
+            (before != null && _samePosition(siteFen, before)))) {
       return;
     }
 
@@ -383,7 +405,10 @@ class GameSession extends ChangeNotifier {
   }
 
   /// Keeps richer rating maps when a later scrape only has a username.
-  static PlayerProfile _mergeProfile(PlayerProfile? current, PlayerProfile next) {
+  static PlayerProfile _mergeProfile(
+    PlayerProfile? current,
+    PlayerProfile next,
+  ) {
     if (current == null) return next;
     final sameUser =
         current.username.toLowerCase() == next.username.toLowerCase();
@@ -451,10 +476,13 @@ class GameSession extends ChangeNotifier {
     // Refresh ratings if the lobby still shows none.
     if (!adapter.platform.isPractice &&
         (profile == null || profile!.ratings.isEmpty)) {
+      readingRatings = true;
+      notifyListeners();
       try {
         profile = _mergeProfile(profile, await adapter.readProfile());
-        notifyListeners();
       } catch (_) {}
+      readingRatings = false;
+      notifyListeners();
     }
     phase = SessionPhase.searching;
     notifyListeners();
@@ -550,6 +578,7 @@ class GameSession extends ChangeNotifier {
     final san = history.isNotEmpty ? history.last.toString() : '$from$to';
     sanMoves = [...sanMoves, san];
     _lastLocalMoveAt = DateTime.now();
+    _fenBeforeLocalMove = beforeFen;
     final uci = '$from$to${promo ?? ''}';
     uciMoves = [...uciMoves, uci];
     _refreshOpeningsAndObjectives();
@@ -581,19 +610,9 @@ class GameSession extends ChangeNotifier {
   Future<void> playOpeningCard(OpeningCard card) async {
     if (!isPlayerToMove) return;
     if (card.uci.length < 4) return;
+    // Still allowed for study; the trap stays flagged in the objectives.
     if (card.trap?.severity == TrapSeverity.avoid) {
-      // Still allow study play, but surface trap quest.
       objectives.activeTrap = card.trap;
-      if (objectives.questsEnabled &&
-          objectives.activeQuest == null &&
-          objectives.quests[QuestId.trapAwareness] == null) {
-        objectives.questReasons = {
-          ...objectives.questReasons,
-          QuestId.trapAwareness:
-              '${card.moveSan} is a known trap line. Know the refutation first.',
-        };
-        objectives.unlock(QuestId.trapAwareness);
-      }
     }
     final from = card.uci.substring(0, 2);
     final to = card.uci.substring(2, 4);
@@ -662,6 +681,11 @@ class GameSession extends ChangeNotifier {
         ? ch.Color.WHITE
         : ch.Color.BLACK;
     _updateInsights();
+    accuracy.update(
+      uciMoves,
+      playerWhite: orientationWhite,
+      bookPlies: _bookPlies(),
+    );
     openingCards = openings.nextMoves(
       uciMoves,
       starred: BookStars.instance.paths,
@@ -679,13 +703,11 @@ class GameSession extends ChangeNotifier {
   void _observeCoach() {
     if (coach.coach == null && !opponentVoice.active) return;
     final me = orientationWhite ? ch.Color.WHITE : ch.Color.BLACK;
-    var queen = false;
     var castled = false;
     for (final f in 'abcdefgh'.split('')) {
       for (var r = 1; r <= 8; r++) {
         final p = chess.get('$f$r');
         if (p == null || p.color != me) continue;
-        if (p.type == ch.Chess.QUEEN) queen = true;
         if (p.type == ch.Chess.KING) {
           final home = orientationWhite ? 1 : 8;
           castled = r == home && 'abcgh'.contains(f);
@@ -697,12 +719,9 @@ class GameSession extends ChangeNotifier {
       playerWhite: orientationWhite,
       insights: insights,
       grade: playerGrade,
-      objectivesJustDone: objectives.completedNow.length,
-      minorsDeveloped:
-          objectives.heuristics?.minorsDevelopedFor(orientationWhite) ?? 0,
-      hasQueen: queen,
+      tasksJustDone: objectives.completedNow.length,
+      objectiveTasks: objectives.doneByObjective,
       castled: castled,
-      playerGaveCheck: chess.in_check && chess.turn != me,
       result: gameResult,
     );
     coach.observe(snapshot);
@@ -853,6 +872,10 @@ class GameSession extends ChangeNotifier {
       opponent: opp?.name,
       dialogue: _dialogue(),
       grades: [for (var i = 0; i < uciMoves.length; i++) insights[i]?.grade],
+      tactics: [
+        for (var i = 0; i < uciMoves.length; i++)
+          insights[i]?.tactics.firstOrNull?.kind,
+      ],
       review: _recordReview(),
     );
     unawaited(history.save(record!));
@@ -915,23 +938,15 @@ class GameSession extends ChangeNotifier {
 
   CoachPoint _review() {
     final white = orientationWhite;
-    final made = [
-      for (final q in objectives.quests.values)
-        if (q.answer != null) q.id,
-    ];
-    final holding = made
-        .where(
-          (id) => objectives.callChecks[id]?.health != CallHealth.challenged,
-        )
-        .length;
+    final reads = objectives.readTally;
     return gameReview(
       mine: [
         for (final e in insights.entries)
           if (e.value.byWhite == white) (e.key, e.value),
       ]..sort((a, b) => a.$1.compareTo(b.$1)),
-      callsMade: made.length,
-      callsHolding: holding,
-      objectivesDone: objectives.objectives.where((o) => o.done).length,
+      readsMade: reads.made,
+      readsAgreed: reads.agreed,
+      tasksDone: objectives.tasksDone,
     );
   }
 
@@ -941,8 +956,19 @@ class GameSession extends ChangeNotifier {
     final fen = chess.fen;
     if (fen == _evalFen) return;
     _evalFen = fen;
-    previousEval = uciMoves.isEmpty ? null : positionEval;
     positionEval = evaluateFen(fen);
+  }
+
+  /// Plies from the start that are all known opening theory.
+  int _bookPlies() {
+    var n = 0;
+    while (n < uciMoves.length &&
+        openings
+            .nextMoves(uciMoves.sublist(0, n))
+            .any((c) => c.uci == uciMoves[n])) {
+      n++;
+    }
+    return n;
   }
 
   void _updateInsights() {
@@ -984,6 +1010,8 @@ class GameSession extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
+    unawaited(accuracy.dispose());
     objectives.removeListener(notifyListeners);
     coach.removeListener(notifyListeners);
     coach.removeListener(_onCoachForRecord);

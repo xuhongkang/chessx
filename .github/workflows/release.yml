@@ -151,8 +151,19 @@ jobs:
 
       - name: Build macOS
         if: matrix.target == 'macos'
+        env:
+          MACOS_SIGNING_P12_BASE64: ${{ secrets.MACOS_SIGNING_P12_BASE64 }}
+          MACOS_SIGNING_P12_PASSWORD: ${{ secrets.MACOS_SIGNING_P12_PASSWORD }}
         run: |
           flutter build macos --release --build-name "$VERSION" --build-number "$BUILD_NUMBER"
+          # A stable self-signed identity keeps keychain "Always Allow"
+          # across updates; without it each release is ad-hoc signed.
+          if [ -n "$MACOS_SIGNING_P12_BASE64" ]; then
+            tool/macos_signing.sh ci-import
+            tool/macos_signing.sh sign build/macos/Build/Products/Release/chessx.app
+          else
+            echo "::warning::No MACOS_SIGNING_P12_BASE64 secret; the app is ad-hoc signed and asks for the keychain again after every update."
+          fi
           tool/package_macos_dmg.sh \
             build/macos/Build/Products/Release/chessx.app \
             "ChessX-$VERSION-macos.dmg" \
@@ -261,3 +272,12 @@ jobs:
             --title "ChessX $VERSION" \
             --notes-file notes.md \
             --generate-notes
+
+  site:
+    name: Update site
+    needs: release
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml

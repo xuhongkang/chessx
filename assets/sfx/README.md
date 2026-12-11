@@ -34,6 +34,8 @@ python3 tool/gen_sfx.py
 | `tactic.wav` | `tactic` (fork / pin / skewer call-out) |
 | `brilliant.wav` | `gradeBrilliant` (!! and !) |
 | `blunder.wav` | `gradeBlunder` (? and ??) |
+| `grade_up_1/2/3.wav` | `accuracyUp1/2/3` (letter up one, two, three+ steps) |
+| `grade_down_1/2/3.wav` | `accuracyDown1/2/3` (letter down one, two, three+ steps) |
 | `objective.wav` | `objectiveDone` |
 | `coach.wav` | `coachSpeak` (soft two-note "mm-hm") |
 

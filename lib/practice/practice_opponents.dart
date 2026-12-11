@@ -48,6 +48,7 @@ enum PracticeOpponent {
     title: 'Tommy',
     tier: PracticeTier.pawn,
     difficulty: PracticeDifficulty.rating250,
+    rating: 243,
     attitude: Attitude.teasing,
     age: 7,
     tags: ['Cousin', 'Family', 'Energetic'],
@@ -62,6 +63,7 @@ enum PracticeOpponent {
     title: 'Ellie',
     tier: PracticeTier.pawn,
     difficulty: PracticeDifficulty.rating250,
+    rating: 287,
     attitude: Attitude.friendly,
     age: 10,
     tags: ['Neighbor', 'Friend', 'Curious'],
@@ -78,6 +80,7 @@ enum PracticeOpponent {
     title: 'Kai',
     tier: PracticeTier.pawn,
     difficulty: PracticeDifficulty.rating500,
+    rating: 476,
     attitude: Attitude.teasing,
     age: 13,
     tags: ['Classmate', 'School', 'Funny'],
@@ -92,6 +95,7 @@ enum PracticeOpponent {
     title: 'Noah',
     tier: PracticeTier.pawn,
     difficulty: PracticeDifficulty.rating500,
+    rating: 531,
     attitude: Attitude.teasing,
     age: 15,
     tags: ['Cousin', 'Online', 'Competitive'],
@@ -108,6 +112,7 @@ enum PracticeOpponent {
     title: 'Aisha',
     tier: PracticeTier.knight,
     difficulty: PracticeDifficulty.rating750,
+    rating: 712,
     attitude: Attitude.friendly,
     age: 12,
     tags: ['Classmate', 'School', 'Studious'],
@@ -124,6 +129,7 @@ enum PracticeOpponent {
     title: 'Jun',
     tier: PracticeTier.knight,
     difficulty: PracticeDifficulty.rating750,
+    rating: 768,
     attitude: Attitude.friendly,
     age: 16,
     tags: ['Friend', 'Park', 'Fast'],
@@ -138,6 +144,7 @@ enum PracticeOpponent {
     title: 'Bea',
     tier: PracticeTier.knight,
     difficulty: PracticeDifficulty.beginner,
+    rating: 1347,
     attitude: Attitude.focused,
     age: 14,
     tags: ['Classmate', 'Chess club', 'Serious'],
@@ -152,6 +159,7 @@ enum PracticeOpponent {
     title: 'Ms. Okafor',
     tier: PracticeTier.knight,
     difficulty: PracticeDifficulty.beginner,
+    rating: 1386,
     attitude: Attitude.friendly,
     age: 41,
     tags: ['Teacher', 'School', 'Patient'],
@@ -166,6 +174,7 @@ enum PracticeOpponent {
     title: 'Nadia',
     tier: PracticeTier.bishop,
     difficulty: PracticeDifficulty.intermediate,
+    rating: 1462,
     attitude: Attitude.friendly,
     age: 27,
     tags: ['Artist', 'Subway', 'Aggressive'],
@@ -181,6 +190,7 @@ enum PracticeOpponent {
     title: 'Marcus',
     tier: PracticeTier.bishop,
     difficulty: PracticeDifficulty.intermediate,
+    rating: 1509,
     attitude: Attitude.friendly,
     age: 34,
     tags: ['Club organizer', 'Library', 'Solid'],
@@ -197,6 +207,7 @@ enum PracticeOpponent {
     title: 'Zeke',
     tier: PracticeTier.bishop,
     difficulty: PracticeDifficulty.intermediate,
+    rating: 1537,
     attitude: Attitude.teasing,
     age: 17,
     tags: ['Streamer', 'Online', 'Confident'],
@@ -211,6 +222,7 @@ enum PracticeOpponent {
     title: 'Big Tony',
     tier: PracticeTier.bishop,
     difficulty: PracticeDifficulty.intermediate,
+    rating: 1581,
     attitude: Attitude.teasing,
     age: 58,
     tags: ['Regular', 'Park', 'Talkative'],
@@ -226,6 +238,7 @@ enum PracticeOpponent {
     title: 'Mr. Hoffmann',
     tier: PracticeTier.rook,
     difficulty: PracticeDifficulty.club,
+    rating: 1643,
     attitude: Attitude.focused,
     age: 74,
     tags: ['Retiree', 'Park', 'Patient'],
@@ -240,6 +253,7 @@ enum PracticeOpponent {
     title: 'Blitz Benny',
     tier: PracticeTier.rook,
     difficulty: PracticeDifficulty.club,
+    rating: 1689,
     attitude: Attitude.teasing,
     age: 31,
     tags: ['Blitz player', 'Downtown', 'Fast'],
@@ -254,6 +268,7 @@ enum PracticeOpponent {
     title: 'Ingrid',
     tier: PracticeTier.rook,
     difficulty: PracticeDifficulty.club,
+    rating: 1717,
     attitude: Attitude.focused,
     age: 46,
     tags: ['Arbiter', 'Club', 'Precise'],
@@ -268,6 +283,7 @@ enum PracticeOpponent {
     title: 'The Professor',
     tier: PracticeTier.rook,
     difficulty: PracticeDifficulty.club,
+    rating: 1762,
     attitude: Attitude.focused,
     age: 69,
     tags: ['Retiree', 'Street corner', 'Thoughtful'],
@@ -282,6 +298,7 @@ enum PracticeOpponent {
     title: 'Lupe',
     tier: PracticeTier.queen,
     difficulty: PracticeDifficulty.advanced,
+    rating: 1873,
     attitude: Attitude.friendly,
     age: 71,
     tags: ['Retiree', 'Park', 'Gentle'],
@@ -298,6 +315,7 @@ enum PracticeOpponent {
     title: 'Rahul',
     tier: PracticeTier.queen,
     difficulty: PracticeDifficulty.advanced,
+    rating: 1906,
     attitude: Attitude.friendly,
     age: 22,
     tags: ['Student', 'Club', 'Analytical'],
@@ -314,6 +332,7 @@ enum PracticeOpponent {
     title: 'Tomasz',
     tier: PracticeTier.queen,
     difficulty: PracticeDifficulty.advanced,
+    rating: 1948,
     attitude: Attitude.teasing,
     age: 38,
     tags: ['Club champion', 'Club', 'Confident'],
@@ -328,6 +347,7 @@ enum PracticeOpponent {
     title: 'Mei Lin',
     tier: PracticeTier.queen,
     difficulty: PracticeDifficulty.expert,
+    rating: 2087,
     attitude: Attitude.focused,
     age: 12,
     tags: ['Junior', 'Academy', 'Quiet'],
@@ -342,6 +362,7 @@ enum PracticeOpponent {
     title: 'FM Lucas',
     tier: PracticeTier.king,
     difficulty: PracticeDifficulty.expert,
+    rating: 2113,
     attitude: Attitude.teasing,
     age: 29,
     tags: ['FIDE Master', 'Tournaments', 'Fast'],
@@ -356,6 +377,7 @@ enum PracticeOpponent {
     title: 'IM Sofia',
     tier: PracticeTier.king,
     difficulty: PracticeDifficulty.expert,
+    rating: 2161,
     attitude: Attitude.focused,
     age: 26,
     tags: ['Intl. Master', 'Tournaments', 'Focused'],
@@ -370,6 +392,7 @@ enum PracticeOpponent {
     title: 'GM Kofi',
     tier: PracticeTier.king,
     difficulty: PracticeDifficulty.master,
+    rating: 2437,
     attitude: Attitude.friendly,
     age: 52,
     tags: ['Grandmaster', 'Chess school', 'Kind'],
@@ -384,6 +407,7 @@ enum PracticeOpponent {
     title: 'ROOK-E',
     tier: PracticeTier.king,
     difficulty: PracticeDifficulty.master,
+    rating: 2763,
     attitude: Attitude.teasing,
     age: 3,
     tags: ['Robot', 'Exhibition', 'Calculating'],
@@ -399,6 +423,7 @@ enum PracticeOpponent {
     required this.title,
     required this.tier,
     required this.difficulty,
+    required this.rating,
     required this.attitude,
     required this.age,
     required this.tags,
@@ -413,6 +438,10 @@ enum PracticeOpponent {
   final String title;
   final PracticeTier tier;
   final PracticeDifficulty difficulty;
+
+  /// Their rating, shown in the lobby. From 1320 up the engine plays at
+  /// exactly this Elo; below that its skill level approximates it.
+  final int rating;
   final Attitude attitude;
   final int age;
 
@@ -432,17 +461,8 @@ enum PracticeOpponent {
   String get sprite => 'opp_$name';
   String get asset => 'assets/opponents/$sprite.png';
 
-  /// Their real strength. The lobby only shows [eloGuess].
-  int get elo => difficulty.elo;
-
-  /// A rough, rounded band around [elo], so strength stays a bit of a
-  /// mystery: "1350–1650".
-  (int, int) get eloGuess {
-    final low = ((elo - 150) / 50).round() * 50;
-    return (low < 100 ? 100 : low, low + 300);
-  }
-
-  String get eloGuessLabel => '~${eloGuess.$1}–${eloGuess.$2}?';
+  /// Strength the engine is set to (see [rating]).
+  int get elo => difficulty.usesUciElo ? rating : difficulty.elo;
 
   static PracticeOpponent? byName(String? name) =>
       values.where((o) => o.name == name).firstOrNull;

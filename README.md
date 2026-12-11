@@ -1,12 +1,82 @@
 # ChessX
 
-**Play Lichess and Chess.com on your desktop and phone — macOS, Windows, Linux, Android and iOS.**
+**A study companion for online chess: play your games on Lichess and Chess.com, and learn theory while you do.**
 
-Cross-platform Flutter client with a **bespoke chess board** driven by **hidden WebView DOM automation** against Lichess and Chess.com.
+ChessX is a cross-platform app (macOS, Windows, Linux, Android, iOS) that puts a pixel-art
+board, an opening book, coaches and training objectives around the games you already play
+online. It is an educational tool built to support those platforms: the sites stay where the
+games happen, and ChessX adds structure, memory and a bit of personality around them. It
+teaches ideas, not moves — the choices on the board are always yours.
 
-## Platform support
+Site: [xuhongkang.github.io/chessx](https://xuhongkang.github.io/chessx/)
 
-| Platform | Practice vs. Stockfish | Online play (Lichess, Chess.com) | Download |
+## Why it exists
+
+I started as a kid. My grandfather barely knew the rules, but he thought chess might be a fun
+game to introduce to me, so he gave me an old, little-known book on how to win at chess. It was
+basic stuff, but it hooked me. Before long neither my father nor my grandfather could beat me,
+and I was going to the after-school chess club, where we played the old LEGO Chess game for its
+capture animations as much as for the chess. It was casual, and that was the fun of it.
+
+We moved a lot when I was a kid, and one move took us very far. A friend gave me a book then: Herman Grooten's
+*Chess Strategy for Club Players*, the orange one. Everything around me was new and foreign, and
+that book was the familiar thing. I read it until the binding gave out and pages slid loose.
+Around the same time, online chess took off for the first time, long before the 2020 boom, and
+it kept me connected to the game through every move since. I've enjoyed clubs at every stage
+of school, and I've kept improving online as a casual player ever since.
+
+ChessX comes from two problems I keep running into.
+
+**Getting from beginner to club player takes a long time, and the fun is fragile.** A friend
+and I once swapped hobbies: he taught me Hearthstone, I taught him chess, and we both reached a
+middling level in about two months. He then didn't touch chess for a long time. Learning that
+fast is mostly trial and error, and it isn't much fun. Chess itself has no randomness; its
+variety comes from the people across the board. Over-the-board play gives you the
+conversation, the post-mortem, the feeling of your opponent's nerves. Online chess made the game
+more relevant and more popular than ever, but it loses some of that, and when it's gone people
+drift away. Part of what keeps you around for years is the commitment itself: the trip to the
+club, the hours you put in.
+
+**Most of us plateau.** After years of playing, plenty of people settle somewhere between 1500
+and 2000. I don't lack the motivation to keep playing — a few blitz games are how I check my
+own head between work and chores, and my results have been a steady reference through every
+stage of my life. What's missing is the pull to get *better*. Clubs show the same thing:
+talking through ideas lifts people below the plateau and gently pulls people above it back
+down. Real improvement means the unglamorous work: systematic opening study, a training plan,
+and an opponent who tests the same ideas consistently. Online play gives endless games, but
+not consistent opponents with a consistent repertoire, and not a plan you can stick to.
+
+So ChessX is about bringing **theory into online chess**: structured objectives, an opening
+book that knows your games, practice opponents with real repertoires, and coaches that add a
+human element — sometimes superficial, but more than nothing. Lichess is excellent and free,
+but its game review is light; Chess.com's deepest review sits behind a subscription. Both are
+ahead of the curve, and this is just how the landscape looks. Hopefully ChessX fills in a few
+gaps and is useful to people.
+
+## What it does
+
+- **Objectives:** directions in learning — maneuvering, space, pawn structure, initiative,
+  attacking, defending, converting, piece safety, endgames — each made of live tasks read off
+  the board (outposts, bad bishops, entry squares, pawn breaks). Every few moves a one-click
+  quick check ("open or closed?", "where is their play coming from?") steers the objective.
+- **Coaches:** a cast of characters who talk to you about the position: trade-offs, plans and
+  the questions worth asking. Optional AI-written dialogue with your own API key; built-in
+  lines otherwise.
+- **Opening book:** about 3,800 named lines from
+  [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) with next-move
+  cards, plans, traps and tags.
+- **Accuracy letter:** a grade from F to S+ that starts mid-scale and follows your recent form;
+  sharp play lifts it quickly, and a big oversight leaves a mark that takes a while to recover.
+  During online games it waits until the game is over by default.
+- **Practice opponents:** Stockfish-backed characters with their own ratings, openings and
+  temperaments, for when you want consistent sparring.
+- **Database:** your history, replays with annotations, famous games, and a glossary of the
+  ideas used throughout the app.
+- **Presentation:** pixel-art board and UI, chiptune music, synthesized sound effects.
+
+## Download
+
+| Platform | Practice | Online (Lichess, Chess.com) | Download |
 |---|:---:|:---:|---|
 | macOS (Apple Silicon + Intel) | ✅ | ✅ | `ChessX-<version>-macos.dmg` |
 | Windows 10/11 (x64) | ✅ | ✅ (WebView2) | `ChessX-<version>-windows-x64.zip` |
@@ -16,17 +86,12 @@ Cross-platform Flutter client with a **bespoke chess board** driven by **hidden 
 
 Grab the latest build from [Releases](https://github.com/xuhongkang/chessx/releases).
 
-- **macOS:** open the DMG and drag **ChessX** into **Applications**. Gatekeeper will warn on
-  the first launch because releases are not Apple-notarized yet — right-click the app →
-  **Open**, or run `xattr -dr com.apple.quarantine /Applications/ChessX.app`. There is no
-  free way to silence that for downloads from the internet; it needs an [Apple Developer
-  Program](https://developer.apple.com/programs/) membership (~$99/year), a **Developer ID
-  Application** certificate, and notarization. Ad-hoc signing does not help for apps people
-  download.
+- **macOS:** open the DMG and drag **ChessX** into **Applications**. Releases are not
+  notarized yet, so the first launch needs right-click → **Open** (or
+  `xattr -dr com.apple.quarantine /Applications/ChessX.app`).
 - **Windows** needs the WebView2 runtime (preinstalled on Windows 11 and current Windows 10).
-- **Linux** uses the beta Linux web view of `flutter_inappwebview`, which renders with
-  WPE WebKit. The release build targets Debian 13+, Fedora 42+ and Arch; install WPE WebKit
-  before the first launch:
+- **Linux** renders the site with WPE WebKit. The release targets Debian 13+, Fedora 42+ and
+  Arch; install WPE WebKit first:
   - Debian: `sudo apt install libwpewebkit-2.0-1 libwpebackend-fdo-1.0-1`
   - Fedora: `sudo dnf install wpewebkit`
   - Arch: `sudo pacman -S wpewebkit`
@@ -35,65 +100,108 @@ Grab the latest build from [Releases](https://github.com/xuhongkang/chessx/relea
 - **iOS** builds aren't published (they need an Apple signing identity); run it from Xcode or
   `flutter run` on a device.
 
-## Features
+## Stack
 
-- Platform picker → secure sign-in (OS keychain) → rating + time controls → seek with cancel
-- Custom board: tap/drag moves, right-click highlights, right-drag arrows, clocks, live notation
-- Local opening book (~3.8k named lines from [Lichess chess-openings](https://github.com/lichess-org/chess-openings)) with next-move cards, tags, and traps
-- Objectives + soft quests harness (phase checklist, stance, open/closed, material strip)
-- Minimalist UI with arcade-style motion
-- Site integration via versioned selector JSON (`assets/selectors/`) — no Board API dependency
-
-## Run
-
-```bash
-flutter pub get
-flutter run -d macos
-# or: flutter run -d windows / linux / an Android or iOS device
-```
-
-Building for Linux needs the WPE WebKit development packages (see the
-`Linux build dependencies` step in `.github/workflows/release.yml`); with WPE WebKit
-older than 2.50, run `tool/patch_linux_plugins.sh` after `flutter pub get`.
+| Layer | Choice |
+|---|---|
+| App | Flutter 3.50 / Dart 3, one codebase for five platforms |
+| State | Riverpod, plus `ChangeNotifier` controllers for the live game |
+| Navigation | go_router |
+| Rules | the `chess` package for move legality, SAN and FEN |
+| Sites | `flutter_inappwebview` (WKWebView, WebView2, Android WebView, WPE WebKit) |
+| Practice | Stockfish: a downloaded binary over UCI on desktop, the embedded plugin on phones |
+| Storage | SQLite (`sqflite` / `sqflite_common_ffi`) for the opening book and history; OS keychain via `flutter_secure_storage` for logins |
+| Audio | `audioplayers`; music is CC0, sound effects are generated by `tool/gen_sfx.py` |
+| Art | hand-drawn pixel sprites compiled to code by `tool/gen_sprites.py`; Press Start 2P and Jersey 10 fonts |
+| CI | GitHub Actions: release builds for every platform, and the site deploy |
 
 ## Architecture
 
-- `lib/automation/` — WebView bridge, selector packs, Lichess/Chess.com DOM adapters
-- `lib/board/` — bespoke board UI
-- `lib/openings/` — SQLite-backed opening book (`assets/openings/eco.json` + `tags_overlay.json`; regenerate eco with `tool/build_openings_json.py --download`)
-- `lib/objectives/` — heuristics, composer, quest triggers, persisted store
-- `lib/ui/` — screens and theme
+```mermaid
+flowchart LR
+  Site["Lichess / Chess.com<br/>(embedded web view)"] <-- "selector packs + JS bridge" --> Session
+  Stockfish["Stockfish<br/>(practice)"] <--> Session
+  Session["GameSession<br/>(one game, any source)"] --> Board["Pixel board"]
+  Session --> Objectives["Objectives engine"]
+  Session --> Book["Opening book"]
+  Session --> Accuracy["Accuracy watch"]
+  Objectives --> Coach["Coach director"]
+  Session --> History["History + replays"]
+```
 
-Credentials are never committed. Sign in through the app; values are stored with `flutter_secure_storage`.
+The design goal is that **every game looks the same to the rest of the app**. A practice game
+against Stockfish and an online game on either site both produce a `GameSession`: the same move
+list, clocks and result. The board, objectives, opening book, coaches and accuracy letter only
+ever read from the session, so a feature written once works everywhere.
 
-## Tests
+The online connection runs the real site in an embedded web view. A small JavaScript bridge
+(`assets/js/bridge.js`) and versioned selector packs (`assets/selectors/`) keep the pixel
+board in step with the page — moves, clocks, seeks and results — without depending on a
+private API. When a site changes its markup, updating the selector pack is usually enough.
+
+| Folder | What lives there |
+|---|---|
+| `lib/game/` | `GameSession`, app state, accuracy tracking, keychain storage |
+| `lib/automation/` | the site bridge, selector packs and one adapter per site |
+| `lib/engine/` | Stockfish installer, UCI and plugin backends, practice strength |
+| `lib/objectives/` | objective definitions, board reads, the task engine and its saved progress |
+| `lib/openings/` | the SQLite opening book and its stars |
+| `lib/coach/`, `lib/practice/` | coach and opponent casts, dialogue and directors |
+| `lib/tactics/` | move insight, position grades, the accuracy model |
+| `lib/history/` | saved games, famous games, share links |
+| `lib/board/` | the board widget, painters, arrows |
+| `lib/ui/` | screens, the arcade widget kit, theme, sound and music |
+| `tool/` | asset generators, Stockfish fetch, packaging and signing scripts |
+
+Logins are stored only in the OS keychain on your device and go nowhere but the site itself.
+
+## Develop
 
 ```bash
+flutter pub get
+flutter run -d macos   # or windows / linux / an Android or iOS device
+```
+
+- **Linux** builds need the WPE WebKit development packages (see the
+  `Linux build dependencies` step in `.github/workflows/release.yml`); with WPE WebKit older
+  than 2.50, run `tool/patch_linux_plugins.sh` after `flutter pub get`.
+- **Android** builds need `tool/patch_android_plugins.sh` after `flutter pub get`.
+- **macOS:** run `tool/macos_signing.sh setup` once to create a local signing identity, so
+  the keychain stops asking for your password after every rebuild.
+- Regenerate assets with the scripts in `tool/` (`gen_sprites.py`, `gen_sfx.py`,
+  `build_openings_json.py --download`, `gen_opening_tags.py`).
+
+Dependencies, build output and generated plugin files are not committed; `flutter pub get`
+and the build recreate them. Lock files are committed so builds are reproducible.
+
+### Tests
+
+```bash
+flutter analyze
 flutter test --exclude-tags visual,manual
 flutter test --tags visual test/visual   # renders screens to build/screens/
 ```
 
-## Releases
+## Releases and site
 
-Builds are published from GitHub Actions: **Actions → Release → Run workflow**.
-The version is chosen for you from the latest GitHub release (patch bump by
-default, e.g. `1.1.3` → `1.1.4`; tick **big release** for a minor bump,
-e.g. `1.1.3` → `1.2.0`). The first release uses the version in `pubspec.yaml`.
-Tick **dry run** to only build. The workflow analyzes and tests, builds every
-platform, and creates the release with:
+- **Releases:** **Actions → Release → Run workflow.** The version is a patch bump of the
+  latest release (tick **big release** for a minor bump; **dry run** only builds). It analyzes,
+  tests, builds every platform and publishes the files listed under [Download](#download).
+  macOS builds are signed with the identity in the `MACOS_SIGNING_P12_BASE64` and
+  `MACOS_SIGNING_P12_PASSWORD` secrets (`tool/macos_signing.sh export` prints them). The APK
+  is signed with `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`
+  and optionally `ANDROID_KEY_PASSWORD`, or a debug key without them.
+- **Site:** `docs/` is the landing page. `tool/build_site.py` copies it and bakes in the
+  latest release's version and download links, so the page never needs editing for a
+  release. It is published to GitHub Pages at the end of every release, and on pushes to
+  `main` that change `docs/` (other pushes leave it alone). Run
+  `python3 tool/build_site.py /tmp/site` to preview the built page.
 
-| Platform | File |
-|---|---|
-| macOS | `ChessX-<version>-macos.dmg` |
-| Windows x64 | `ChessX-<version>-windows-x64.zip` |
-| Linux x64 | `ChessX-<version>-linux-x64.tar.gz` |
-| Android (arm64) | `ChessX-<version>-android-arm64.apk` |
+## License
 
-A local macOS disk image (app + Applications shortcut) is
-`tool/package_macos_dmg.sh` after `flutter build macos --release`. For a local Android
-build, run `tool/patch_android_plugins.sh` after `flutter pub get` (the Stockfish plugin's
-Gradle file predates Android Gradle Plugin 9). The desktop builds are not code-signed. The
-Android APK is signed with a debug key unless these repository secrets are set:
-`ANDROID_KEYSTORE_BASE64` (base64 of a `.jks`), `ANDROID_KEYSTORE_PASSWORD`,
-`ANDROID_KEY_ALIAS`, and optionally `ANDROID_KEY_PASSWORD`. Keep one key for good so
-installed copies can update.
+ChessX is free software under the [GNU General Public License v3.0](LICENSE).
+
+It builds on other open work: [Stockfish](https://stockfishchess.org/) (GPL-3.0), the
+[Lichess opening names](https://github.com/lichess-org/chess-openings) (CC0), music from
+[OpenGameArt](https://opengameart.org/) (CC0, see `assets/music/SOURCES.md`), and the
+Press Start 2P and Jersey 10 fonts (SIL Open Font License, see `assets/fonts/`).

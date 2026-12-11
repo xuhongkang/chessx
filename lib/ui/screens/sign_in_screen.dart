@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:chessx/ui/arcade/px_loader.dart';
+
 import 'package:chessx/automation/adapters/platform_adapter.dart';
 import 'package:chessx/game/app_controller.dart';
 import 'package:chessx/game/game_session.dart';
@@ -99,7 +101,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              result.message ?? session.errorMessage ?? 'Sign-in did not finish',
+              result.message ??
+                  session.errorMessage ??
+                  'Sign-in did not finish',
             ),
           ),
         );
@@ -134,13 +138,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
             child: _loadingCached
-                ? PxBlink(
-                    child: Text(
-                      'LOADING...',
-                      textAlign: TextAlign.center,
-                      style: AppType.display(size: 16, color: AppColors.accent),
-                    ),
-                  )
+                ? const PxLoader(label: 'Loading saved sign-in')
                 : PxPanel(
                     title: 'Player 1 · $platformName',
                     padding: const EdgeInsets.all(20),
@@ -201,6 +199,10 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                           onPressed: _submit,
                         ),
                         const SizedBox(height: 12),
+                        if (signingIn) ...[
+                          const PxLoader(label: null),
+                          const SizedBox(height: 8),
+                        ],
                         Text(
                           signingIn
                               ? (status ??
@@ -208,7 +210,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                                         'check appears, finish it in the panel — '
                                         'ChessX stays here until you are signed in.')
                               : 'ChessX waits until $platformName confirms the '
-                                  'session before opening the lobby.',
+                                    'session before opening the lobby.',
                           textAlign: TextAlign.center,
                           style: AppType.bodySecondary(size: AppType.minBody),
                         ),

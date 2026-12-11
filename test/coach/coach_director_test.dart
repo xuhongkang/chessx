@@ -17,7 +17,6 @@ void main() {
       for (final cue in CoachCue.values) {
         expect(c.lines(cue), isNotEmpty, reason: '${c.name} / ${cue.name}');
       }
-      expect(c.challenges, hasLength(2));
     }
   });
 
@@ -47,8 +46,7 @@ void main() {
           playerWhite: true,
           insights: insights,
           grade: ply.isEven ? PositionGrade.aPlus : PositionGrade.f,
-          objectivesJustDone: 1,
-          playerGaveCheck: ply.isEven,
+          tasksJustDone: 1,
         ),
       );
     }
@@ -71,22 +69,19 @@ void main() {
     expect(d.history.length, lessThanOrEqualTo(CoachDirector.budget));
   });
 
-  test('challenges are judged from the game', () {
+  test('task counts per objective reach the director', () {
     final d = CoachDirector(random: math.Random(2))..begin(CoachId.lee);
-    final insights = <int, MoveInsight>{};
-    for (var ply = 0; ply < 12; ply++) {
-      insights[ply] = MoveInsight(uci: 'a2a3', byWhite: ply.isEven);
-      d.observe(
-        CoachSnapshot(
-          plies: ply + 1,
-          playerWhite: true,
-          insights: insights,
-          castled: ply >= 8,
-        ),
-      );
-    }
-    expect(d.challenges[CoachChallenge.castleEarly], ChallengeStatus.done);
-    expect(d.challenges[CoachChallenge.keepQueen], ChallengeStatus.open);
+    d.observe(
+      CoachSnapshot(
+        plies: 20,
+        playerWhite: true,
+        insights: const {},
+        tasksJustDone: 1,
+        objectiveTasks: {CoachId.lee.objectives.first: 2},
+      ),
+    );
+    expect(d.objectiveTasks[CoachId.lee.objectives.first], 2);
+    expect(d.history.map((l) => l.cue), contains(CoachCue.objective));
   });
 
   test('no coach, no lines', () {

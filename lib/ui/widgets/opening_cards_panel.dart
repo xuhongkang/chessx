@@ -14,7 +14,9 @@ import 'package:chessx/ui/feedback/feedback_system.dart';
 import 'package:chessx/ui/theme/app_colors.dart';
 import 'package:chessx/ui/theme/app_motion.dart';
 import 'package:chessx/ui/theme/app_type.dart';
-import 'package:chessx/ui/widgets/relics.dart';
+import 'package:chessx/objectives/objective_defs.dart';
+import 'package:chessx/ui/widgets/objective_cards.dart';
+import 'package:chessx/ui/widgets/tag_chip.dart';
 import 'package:chessx/ui/widgets/interactive_keywords.dart';
 
 Color phaseAccent(GamePhase phase) => switch (phase) {
@@ -39,7 +41,7 @@ class BookPanel extends StatelessWidget {
         final canPlay = session.isPlayerToMove;
         if (cards.isEmpty) {
           return Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(8),
             child: Text(
               'Out of book. Your objectives keep tracking the position.',
               style: AppType.bodySecondary(size: AppType.minBody),
@@ -47,7 +49,7 @@ class BookPanel extends StatelessWidget {
           );
         }
         return ListView.separated(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(8),
           itemCount: cards.length,
           separatorBuilder: (_, _) => const SizedBox(height: 8),
           itemBuilder: (context, i) {
@@ -158,14 +160,14 @@ class _MoveCard extends StatelessWidget {
                                   height: 1.2,
                                 ),
                               ),
-                              _Tag(card.eco, AppColors.accentBlue),
+                              TagChip(card.eco, color: AppColors.accentBlue),
                               if (card.isTrap)
-                                _Tag(
+                                TagChip(
                                   avoid ? 'TRAP' : 'WARN',
-                                  AppColors.accentHot,
+                                  color: AppColors.accentHot,
                                 ),
                               if (plan case final p?)
-                                _Tag(p.label.toUpperCase(), planColor(p)),
+                                TagChip(p.label, color: planColor(p)),
                               if (dim) Text('WAIT', style: AppType.label()),
                             ],
                           ),
@@ -242,29 +244,6 @@ class _StarToggleState extends State<_StarToggle> {
   }
 }
 
-class _Tag extends StatelessWidget {
-  const _Tag(this.text, this.color);
-  final String text;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-      decoration: BoxDecoration(
-        border: Border.all(color: color, width: Px.border),
-      ),
-      child: Text(
-        text,
-        maxLines: 1,
-        overflow: TextOverflow.clip,
-        softWrap: false,
-        style: AppType.mono(color: color, height: 1),
-      ),
-    );
-  }
-}
-
 Color planColor(OpeningPlan p) => switch (p) {
   OpeningPlan.aggro => AppColors.accentHot,
   OpeningPlan.defend => AppColors.accentBlue,
@@ -273,29 +252,31 @@ Color planColor(OpeningPlan p) => switch (p) {
   OpeningPlan.maneuver => PixelPalette.mist,
 };
 
-/// Objectives first: the book plan for the player's side, what it means
-/// right now, and the checklist it produces. The calls shelf follows when
-/// [showRelics] (phone layout, where the sidebar shelf isn't visible).
+/// Objectives: the book plan while it applies, a trap alert, then one card
+/// per objective the game trains, each with its quick check and live tasks.
 class GoalsPanel extends StatefulWidget {
   const GoalsPanel({
     super.key,
     required this.session,
     this.compact = false,
-    this.showRelics = false,
+    this.showCheck = true,
   });
 
   final GameSession session;
   final bool compact;
-  final bool showRelics;
+
+  /// Pin the due quick check at the top (off when the layout shows it
+  /// elsewhere).
+  final bool showCheck;
 
   @override
   State<GoalsPanel> createState() => _GoalsPanelState();
 }
 
 class _GoalsPanelState extends State<GoalsPanel> {
-  Set<ObjectiveId>? _chimed;
+  Set<String>? _chimed;
 
-  void _maybeChime(Set<ObjectiveId> done) {
+  void _maybeChime(Set<String> done) {
     if (identical(done, _chimed)) return;
     _chimed = done;
     if (done.isEmpty) return;
@@ -313,97 +294,197 @@ class _GoalsPanelState extends State<GoalsPanel> {
         final objs = session.objectives;
         final accent = phaseAccent(phase);
         final white = session.orientationWhite;
-        final list = objs.objectives.take(compact ? 5 : 8).toList();
-        final done = list.where((o) => o.done).length;
         _maybeChime(objs.completedNow);
-
-        return ListView(
-          padding: const EdgeInsets.all(12),
-          children: [
-            Row(
-              children: [
-                Text(
-                  'OBJECTIVES',
-                  style: AppType.display(size: 16, color: accent),
-                ),
-                const Spacer(),
-                if (list.isNotEmpty)
-                  Text(
-                    '$done/${list.length}',
-                    key: const ValueKey('objectives-progress'),
-                    style: AppType.display(
-                      size: 16,
-                      color: done == list.length
-                          ? AppColors.accentGreen
-                          : AppColors.textSecondary,
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                _Tag(phase.label.toUpperCase(), accent),
-                if (objs.effectiveStance != PlayerStance.undecided) ...[
-                  const SizedBox(width: 6),
-                  _Tag(
-                    objs.effectiveStance.label.toUpperCase(),
-                    AppColors.textSecondary,
-                  ),
-                ],
-              ],
-            ),
-            const SizedBox(height: 8),
-            // A hovered book move's plan takes the top slot so it is
-            // always in view.
-            if (objs.planPreview case final preview?)
-              _PlanCard(
-                plan: preview.info.forSide(white),
-                title: 'IF YOU PLAY ${preview.san}',
-                text: preview.info.explain(white),
-                preview: true,
-              )
-            else if (objs.planInfo case final info?)
+        final awake = [
+          for (final c in objs.trained)
+            if (objs.stateOf(c).awake) c,
+        ];
+        final plan = <Widget>[
+          if (objs.planPreview == null)
+            if (objs.planInfo case final info?
+                when phase == GamePhase.opening) ...[
               _PlanCard(
                 plan: info.forSide(white),
                 title: objs.lastBookLine?.name,
                 text: info.explain(white),
-              )
-            else if (!compact)
+              ),
+              const SizedBox(height: 8),
+            ] else if (!compact && awake.isEmpty) ...[
               InteractiveKeywordText(
                 text: phase.blurb,
                 session: session,
                 baseStyle: AppType.bodySecondary(size: AppType.minBody),
               ),
-            const SizedBox(height: 10),
-            for (final o in list)
-              if (objs.completedNow.contains(o.id))
-                InteractiveObjectiveTile(
-                      item: o,
-                      session: session,
-                      compact: compact,
-                    )
-                    .animate()
-                    .shimmer(
-                      color: AppColors.accentGreen,
-                      duration: const Duration(milliseconds: 900),
-                    )
-                    .scaleXY(
-                      begin: 1.04,
-                      end: 1,
-                      duration: AppMotion.normal,
-                      curve: Curves.easeOutBack,
-                    )
-              else
-                InteractiveObjectiveTile(
-                  item: o,
-                  session: session,
-                  compact: compact,
-                ),
-            if (widget.showRelics) ...[
-              const SizedBox(height: 12),
-              RelicShelf(session: session, compact: true),
+              const SizedBox(height: 8),
             ],
+        ];
+        final trap =
+            objs.trapThreatens && !objs.trained.contains(Objective.fundamentals)
+            ? objs.activeTrap
+            : null;
+
+        // Actions mode: pending quick checks take the whole body until
+        // they are answered; the objectives come back after.
+        final actions = widget.showCheck ? objs.dueChecks : const <Objective>[];
+        final acting = actions.isNotEmpty;
+
+        // A hovered book move's plan takes the top slot so it is always in
+        // view.
+        final preview = [
+          if (objs.planPreview case final preview?) ...[
+            _PlanCard(
+              plan: preview.info.forSide(white),
+              title: 'IF YOU PLAY ${preview.san}',
+              text: preview.info.explain(white),
+              preview: true,
+            ),
+            const SizedBox(height: 8),
+          ],
+        ];
+
+        final header = Padding(
+          padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    'OBJECTIVES',
+                    style: AppType.display(size: 16, color: accent),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: objs.tasksDone == 0
+                        ? const SizedBox.shrink()
+                        : Tooltip(
+                            message: 'Tasks completed this game',
+                            child: Text(
+                              '${objs.tasksDone} DONE',
+                              key: const ValueKey('objectives-progress'),
+                              textAlign: TextAlign.right,
+                              maxLines: 1,
+                              overflow: TextOverflow.fade,
+                              softWrap: false,
+                              style: AppType.label(
+                                color: AppColors.accentGreen,
+                              ),
+                            ),
+                          ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  TagChip(phase.label, color: accent),
+                  if (acting) ...[
+                    TagChip(
+                      actions.length == 1
+                          ? 'ACTION PENDING'
+                          : '${actions.length} ACTIONS PENDING',
+                      key: const ValueKey('actions-mode'),
+                      color: AppColors.accent,
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        );
+
+        const listPadding = EdgeInsets.fromLTRB(8, 2, 8, 8);
+        final body = acting
+            ? ListView(
+                key: const ValueKey('goals-actions'),
+                padding: listPadding,
+                children: [
+                  for (final c in actions) ...[
+                    QuickCheckBar(session: session, objective: c),
+                    const SizedBox(height: 8),
+                  ],
+                  ...preview,
+                  Text(
+                    'Your objectives come back once these are answered.',
+                    style: AppType.bodySecondary(size: AppType.minCaption),
+                  ),
+                ],
+              )
+            : ListView(
+                key: const ValueKey('goals-objectives'),
+                padding: listPadding,
+                children: [
+                  ...preview,
+                  if (trap != null) ...[
+                    PxBox(
+                      key: const ValueKey('trap-alert'),
+                      fill: PixelPalette.ink,
+                      edge: AppColors.accentHot,
+                      padding: const EdgeInsets.all(8),
+                      child: Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: 'TRAP AHEAD  ',
+                              style: AppType.label(color: AppColors.accentHot),
+                            ),
+                            TextSpan(
+                              text: trap.rationale.isEmpty
+                                  ? 'A known trap is one book move away.'
+                                  : trap.rationale,
+                              style: AppType.bodySecondary(
+                                size: AppType.minBody,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  // On phones live objectives come before the book plan;
+                  // sleeping objectives always go last.
+                  if (!compact) ...plan,
+                  for (final c in awake)
+                    ObjectiveCard(
+                      session: session,
+                      objective: c,
+                      compact: compact,
+                    ),
+                  if (compact) ...plan,
+                  for (final c in objs.trained)
+                    if (!awake.contains(c))
+                      ObjectiveCard(
+                        session: session,
+                        objective: c,
+                        compact: compact,
+                      ),
+                ],
+              );
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            header,
+            Expanded(
+              child: AnimatedSwitcher(
+                duration: AppMotion.slow,
+                switchInCurve: AppMotion.snappy,
+                transitionBuilder: (child, a) => FadeTransition(
+                  opacity: a,
+                  child: SlideTransition(
+                    position: Tween(
+                      begin: const Offset(0, 0.03),
+                      end: Offset.zero,
+                    ).animate(a),
+                    child: child,
+                  ),
+                ),
+                child: body,
+              ),
+            ),
           ],
         );
       },

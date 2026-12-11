@@ -55,6 +55,12 @@ class FeedbackSystem {
     FeedbackIntent.tactic: 'sfx/tactic.wav',
     FeedbackIntent.gradeBrilliant: 'sfx/brilliant.wav',
     FeedbackIntent.gradeBlunder: 'sfx/blunder.wav',
+    FeedbackIntent.accuracyUp1: 'sfx/grade_up_1.wav',
+    FeedbackIntent.accuracyUp2: 'sfx/grade_up_2.wav',
+    FeedbackIntent.accuracyUp3: 'sfx/grade_up_3.wav',
+    FeedbackIntent.accuracyDown1: 'sfx/grade_down_1.wav',
+    FeedbackIntent.accuracyDown2: 'sfx/grade_down_2.wav',
+    FeedbackIntent.accuracyDown3: 'sfx/grade_down_3.wav',
     FeedbackIntent.objectiveDone: 'sfx/objective.wav',
     FeedbackIntent.coachSpeak: 'sfx/coach.wav',
   };
@@ -89,6 +95,12 @@ class FeedbackSystem {
     FeedbackIntent.tactic,
     FeedbackIntent.gradeBrilliant,
     FeedbackIntent.gradeBlunder,
+    FeedbackIntent.accuracyUp1,
+    FeedbackIntent.accuracyUp2,
+    FeedbackIntent.accuracyUp3,
+    FeedbackIntent.accuracyDown1,
+    FeedbackIntent.accuracyDown2,
+    FeedbackIntent.accuracyDown3,
   };
 
   FeedbackRate rateFor(FeedbackIntent intent) => switch (intent) {

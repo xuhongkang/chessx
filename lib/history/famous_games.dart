@@ -54,14 +54,33 @@ class FamousGame {
 
   FamousEra get era => FamousEra.of(year);
 
-  GameRecord get record => GameRecord.fromPgn(
+  /// Parsed once, then cached: PGN parsing is the slow part.
+  GameRecord get record => _records[id] ??= GameRecord.fromPgn(
     '[White "$white"]\n[Black "$black"]\n[Event "$event"]\n'
     '[Result "$result"]\n\n$moves $result',
     source: GameSource.famous,
     id: 'famous-$id',
     playedAt: DateTime(year),
   )!;
+
+  /// The final position (cached).
+  String get finalFen => _finals[id] ??= record.positions().last;
 }
+
+final _records = <String, GameRecord>{};
+final _finals = <String, String>{};
+Future<void>? _warming;
+
+/// Every famous game is parsed and cached.
+bool get famousGamesReady => _finals.length >= famousGames.length;
+
+/// Parses the famous games a few at a time so a loader can animate.
+Future<void> warmFamousGames() => _warming ??= () async {
+  for (final (i, f) in famousGames.indexed) {
+    f.finalFen;
+    if (i % 3 == 2) await Future<void>.delayed(Duration.zero);
+  }
+}();
 
 const famousGames = <FamousGame>[
   FamousGame(

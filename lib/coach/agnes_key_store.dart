@@ -1,7 +1,6 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import 'package:chessx/game/secret_store.dart';
 
 /// The player's Agnes AI key, kept in the keychain like platform passwords.
 /// Without a key every coach feature still works on built-in lines.
@@ -13,10 +12,9 @@ class AgnesKeyStore extends ChangeNotifier {
 
   static final AgnesKeyStore instance = AgnesKeyStore._();
 
-  static const _storageKey = 'chessx.agnes.apiKey';
+  static const _storageKey = 'agnes.apiKey';
   static const _fromEnv = String.fromEnvironment('AGNES_API_KEY');
 
-  FlutterSecureStorage? _storage;
   String? _key;
   bool _loaded = false;
 
@@ -28,15 +26,9 @@ class AgnesKeyStore extends ChangeNotifier {
   bool get hasKey => (key ?? '').isNotEmpty;
   bool get loaded => _loaded;
 
-  FlutterSecureStorage get _secure => _storage ??= FlutterSecureStorage(
-    mOptions: Platform.isMacOS
-        ? const MacOsOptions(usesDataProtectionKeychain: false)
-        : MacOsOptions.defaultOptions,
-  );
-
   Future<void> load() async {
     try {
-      _key = await _secure.read(key: _storageKey);
+      _key = await SecretStore.instance.read(_storageKey);
     } catch (e) {
       debugPrint('AgnesKeyStore.load failed: $e');
     }
@@ -49,11 +41,7 @@ class AgnesKeyStore extends ChangeNotifier {
     _key = trimmed.isEmpty ? null : trimmed;
     notifyListeners();
     try {
-      if (_key == null) {
-        await _secure.delete(key: _storageKey);
-      } else {
-        await _secure.write(key: _storageKey, value: _key);
-      }
+      await SecretStore.instance.write(_storageKey, _key);
     } catch (e) {
       debugPrint('AgnesKeyStore.save failed: $e');
     }
