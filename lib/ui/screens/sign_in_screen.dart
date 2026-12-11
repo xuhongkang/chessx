@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:chessx/automation/adapters/platform_adapter.dart';
 import 'package:chessx/game/app_controller.dart';
+import 'package:chessx/game/game_session.dart';
 import 'package:chessx/ui/arcade/px_button.dart';
 import 'package:chessx/ui/arcade/px_controls.dart';
 import 'package:chessx/ui/arcade/px_icons.dart';
@@ -80,10 +81,6 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         return;
       }
 
-      // Always advance into the app; site automation continues in background.
-      session.enterLobbyLocally(user);
-
-      // Credential persistence must not block Continue (keychain entitlement issues).
       try {
         if (_remember) {
           await controller.saveCredentials(user, pass);
@@ -94,16 +91,25 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         debugPrint('Credential persist skipped: $e');
       }
 
-      // Kick off DOM login without blocking navigation.
-      // ignore: unawaited_futures
-      session.authenticateInBackground(user, pass);
-
+      // Stay on this screen until the site session is confirmed. Cloudflare
+      // / captcha appears in the web-view overlay; navigation waits for it.
+      final result = await session.authenticateForLobby(user, pass);
       if (!mounted) return;
+      if (!result.success) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              result.message ?? session.errorMessage ?? 'Sign-in did not finish',
+            ),
+          ),
+        );
+        return;
+      }
       context.go('/lobby');
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Continue failed: $e')));
+          .showSnackBar(SnackBar(content: Text('Sign-in failed: $e')));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -113,11 +119,14 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   Widget build(BuildContext context) {
     final controller = ref.watch(appControllerProvider);
     final platformName = controller.platform?.displayName ?? 'Platform';
+    final session = controller.session;
+    final status = session?.authStatus;
+    final signingIn = _submitting || session?.phase == SessionPhase.signingIn;
 
     return PxScaffold(
       top: PxTopBar(
         title: 'Sign in',
-        onBack: _submitting ? null : () => context.go('/'),
+        onBack: signingIn ? null : () => context.go('/'),
       ),
       child: Center(
         child: SingleChildScrollView(
@@ -142,7 +151,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         PxTextField(
                           controller: _userCtrl,
                           label: 'Username',
-                          enabled: !_submitting,
+                          enabled: !signingIn,
                           autofocus: _userCtrl.text.isEmpty,
                           autofillHints: const [AutofillHints.username],
                           textInputAction: TextInputAction.next,
@@ -153,7 +162,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         PxTextField(
                           controller: _passCtrl,
                           label: 'Password',
-                          enabled: !_submitting,
+                          enabled: !signingIn,
                           obscureText: _obscure,
                           autofillHints: const [AutofillHints.password],
                           onSubmitted: (_) => _submit(),
@@ -161,6 +170,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                             padding: const EdgeInsets.only(right: 8),
                             child: PxPressable(
                               tooltip: _obscure ? 'Show' : 'Hide',
+                              enabled: !signingIn,
                               onPressed: () =>
                                   setState(() => _obscure = !_obscure),
                               builder: (context, s) => Padding(
@@ -179,23 +189,40 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         const SizedBox(height: 12),
                         PxToggle(
                           value: _remember,
-                          enabled: !_submitting,
+                          enabled: !signingIn,
                           label: 'Remember on this device',
                           onChanged: (v) => setState(() => _remember = v),
                         ),
                         const SizedBox(height: 20),
                         PxButton(
-                          title: _submitting ? 'Working...' : 'Continue',
+                          title: signingIn ? 'Signing in…' : 'Continue',
                           primary: true,
-                          enabled: !_submitting,
+                          enabled: !signingIn,
                           onPressed: _submit,
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          'Continues into ChessX immediately. Site session sync runs in the background.',
+                          signingIn
+                              ? (status ??
+                                    'Waiting for $platformName. If a security '
+                                        'check appears, finish it in the panel — '
+                                        'ChessX stays here until you are signed in.')
+                              : 'ChessX waits until $platformName confirms the '
+                                  'session before opening the lobby.',
                           textAlign: TextAlign.center,
                           style: AppType.bodySecondary(size: AppType.minBody),
                         ),
+                        if (session?.errorMessage != null && !signingIn) ...[
+                          const SizedBox(height: 12),
+                          Text(
+                            session!.errorMessage!,
+                            textAlign: TextAlign.center,
+                            style: AppType.bodySecondary(
+                              size: AppType.minBody,
+                              color: AppColors.danger,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),

@@ -162,6 +162,7 @@
     dirty: false,
     synced: false,
     mismatchSince: 0,
+    lastResyncAt: 0,
   };
 
   const myLichessId = () =>
@@ -255,6 +256,10 @@
       if (live.gameId !== id) return;
       live.sans = String(j.moves || '').split(' ').filter(Boolean);
       live.synced = true;
+      live.lastResyncAt = Date.now();
+      // Force the next tick to re-post moves even if the list looks the same.
+      lastMovesAt = 0;
+      lastMovesKey = '';
       // The player's color comes from the game, not the board on screen:
       // the site's board can be flipped by preference or by hand.
       const me = myLichessId();
@@ -274,16 +279,38 @@
     if (live.dirty) resyncLive();
   }
 
-  const lichessSide = () => {
-    if (live.side) return live.side;
-    // Fallback for games whose export doesn't name the player.
-    if (!live.synced) return null;
-    const wrap = document.querySelector('main.round .cg-wrap');
-    if (!wrap) return null;
-    if (wrap.classList.contains('orientation-white')) return 'white';
-    if (wrap.classList.contains('orientation-black')) return 'black';
+  // Authoritative board FEN from chessground when the move list is incomplete.
+  const lichessFen = () => {
+    try {
+      const cg =
+        (window.lichess && window.lichess.round && window.lichess.round.chessground) ||
+        (window.lichess && window.lichess.analysis && window.lichess.analysis.chessground);
+      if (cg) {
+        if (typeof cg.getFen === 'function') {
+          const f = cg.getFen();
+          if (f) {
+            const turn =
+              (typeof cg.state === 'function' ? cg.state() : cg.state || {}).turnColor === 'black'
+                ? 'b'
+                : 'w';
+            return f.includes(' ') ? f : `${f} ${turn} - - 0 1`;
+          }
+        }
+        const st = typeof cg.state === 'function' ? cg.state() : cg.state;
+        if (st && st.fen) {
+          const turn = st.turnColor === 'black' ? 'b' : 'w';
+          return String(st.fen).includes(' ') ? st.fen : `${st.fen} ${turn} - - 0 1`;
+        }
+      }
+      const node = document.querySelector('[data-fen]');
+      if (node) return node.getAttribute('data-fen');
+    } catch (_) {}
     return null;
   };
+
+  // Color comes from the game export / player id — never from board
+  // orientation (players can flip the board in account settings).
+  const lichessSide = () => live.side || null;
 
   if (isLichess) hookSocket();
 
@@ -832,6 +859,7 @@
       let fen = null;
       try {
         if (ccKey) fen = String(ccGame().getFEN() || '') || null;
+        else if (liId) fen = lichessFen();
       } catch (_) {}
       const profile = this.readProfile();
       const poolActive = !!document.querySelector('div.lpool.active');
@@ -858,7 +886,14 @@
   const tick = () => {
     try {
       const state = window.chessx.scrapeState();
-      const authKey = `${state.loggedIn}|${state.profile.username}|${state.profile.rating}`;
+      const ratingsKey = state.profile && state.profile.ratings
+        ? Object.keys(state.profile.ratings)
+            .filter((k) => state.profile.ratings[k] != null)
+            .map((k) => `${k}:${state.profile.ratings[k]}`)
+            .sort()
+            .join(',')
+        : '';
+      const authKey = `${state.loggedIn}|${state.profile && state.profile.username}|${state.profile && state.profile.rating}|${ratingsKey}`;
       if (authKey !== lastAuthKey) {
         lastAuthKey = authKey;
         post({ type: 'auth', loggedIn: state.loggedIn, profile: state.profile });
@@ -887,19 +922,23 @@
       }
 
       // The running clock shows whose turn it really is. If our move list
-      // disagrees for long, a move slipped past: fetch the game again.
+      // disagrees, a move slipped past: fetch the game again.
       if (isLichess && state.gameId && !live.ended && !live.syncing) {
         const running = document.querySelector('main.round .rclock.running');
         const runningWhite = running && running.classList.contains('rclock-white');
         const listWhite = live.sans.length % 2 === 0;
         if (running && runningWhite !== listWhite) {
           if (!live.mismatchSince) live.mismatchSince = Date.now();
-          else if (Date.now() - live.mismatchSince > 2500) {
+          else if (Date.now() - live.mismatchSince > 1000) {
             live.mismatchSince = 0;
             resyncLive();
           }
         } else {
           live.mismatchSince = 0;
+        }
+        // Periodic full export even without a detected mismatch.
+        if (Date.now() - (live.lastResyncAt || 0) > 5000) {
+          resyncLive();
         }
       }
 
@@ -912,18 +951,19 @@
         }
       }
 
-      // Repeat the list every few seconds during a game so a dropped or
-      // misapplied update heals on its own.
+      // Regular sync (not only on change): re-post the site position every
+      // 1.5s so a missed socket/DOM event cannot leave the app behind.
       const movesKey = `${state.moves.join('|')}#${state.fen || ''}`;
-      const inGame = (state.boardPresent || state.roundApp) && state.moves.length > 0;
+      const inGame = !!(
+        state.gameId &&
+        (state.boardPresent || state.roundApp || state.isGame || state.moves.length > 0 || state.fen)
+      );
       const repeat = movesKey === lastMovesKey;
-      if (!repeat || (inGame && state.gameId && Date.now() - lastMovesAt > 3000)) {
+      if (inGame && (!repeat || Date.now() - lastMovesAt > 1500)) {
         lastMovesKey = movesKey;
-        if (inGame) {
-          lastMovesAt = Date.now();
-          seeking = false;
-          post({ type: 'moves', moves: state.moves, fen: state.fen, url: state.url, repeat });
-        }
+        lastMovesAt = Date.now();
+        seeking = false;
+        post({ type: 'moves', moves: state.moves, fen: state.fen, url: state.url, repeat });
       }
 
       const clocksKey = `${state.whiteClock}|${state.blackClock}`;

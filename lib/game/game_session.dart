@@ -108,6 +108,8 @@ class GameSession extends ChangeNotifier {
   SessionPhase phase = SessionPhase.idle;
   PlayerProfile? profile;
   String? errorMessage;
+  /// Shown on the sign-in screen while the site web view is working.
+  String? authStatus;
   TimeControlOption? selectedTimeControl;
   PracticeDifficulty practiceDifficulty = PracticeDifficulty.club;
   bool opponentThinking = false;
@@ -196,11 +198,12 @@ class GameSession extends ChangeNotifier {
   void _onEvent(MatchEvent e) {
     switch (e) {
       case AuthEvent(:final loggedIn, :final profile):
-        if (loggedIn && profile != null) {
-          this.profile = profile;
-          if (phase == SessionPhase.signingIn) phase = SessionPhase.lobby;
-          notifyListeners();
+        // Sign-in owns phase/profile until authenticateForLobby finishes.
+        if (!loggedIn || profile == null || phase == SessionPhase.signingIn) {
+          return;
         }
+        this.profile = _mergeProfile(this.profile, profile);
+        notifyListeners();
       case SearchingEvent():
         phase = SessionPhase.searching;
         notifyListeners();
@@ -375,42 +378,64 @@ class GameSession extends ChangeNotifier {
     profile = PlayerProfile(username: username);
     phase = SessionPhase.lobby;
     errorMessage = null;
+    authStatus = null;
     notifyListeners();
   }
 
-  Future<void> authenticateInBackground(String user, String pass) async {
-    try {
-      final result = await adapter.signIn(user: user, pass: pass);
-      if (result.success) {
-        profile = PlayerProfile(username: result.username ?? user);
-        errorMessage = null;
-        notifyListeners();
-        try {
-          profile = await adapter.readProfile();
-        } catch (_) {}
-      } else {
-        errorMessage = result.message ?? 'Site login pending / failed';
-        notifyListeners();
-        try {
-          profile = PlayerProfile(username: user);
-          profile = await adapter.readProfile();
-        } catch (_) {}
-      }
-    } catch (e) {
-      errorMessage = 'Site login error: $e';
-    }
-    notifyListeners();
+  /// Keeps richer rating maps when a later scrape only has a username.
+  static PlayerProfile _mergeProfile(PlayerProfile? current, PlayerProfile next) {
+    if (current == null) return next;
+    final sameUser =
+        current.username.toLowerCase() == next.username.toLowerCase();
+    if (!sameUser) return next;
+    if (next.ratings.isNotEmpty) return next;
+    if (current.ratings.isEmpty && next.rating == null) return next;
+    return PlayerProfile(
+      username: next.username,
+      rating: next.rating ?? current.rating,
+      ratings: current.ratings,
+    );
   }
 
-  Future<void> signIn(String user, String pass) async {
+  /// Blocks until the site session is confirmed. Cloudflare / captcha is
+  /// finished by the player in the site panel; we never jump ahead of that.
+  Future<AuthResult> authenticateForLobby(String user, String pass) async {
     phase = SessionPhase.signingIn;
     errorMessage = null;
+    authStatus = 'Opening ${adapter.platform.displayName}…';
     notifyListeners();
-    enterLobbyLocally(user);
-    await authenticateInBackground(user, pass);
-    if (phase != SessionPhase.lobby) {
+    try {
+      final result = await adapter.signIn(user: user, pass: pass);
+      if (!result.success) {
+        errorMessage = result.message ?? 'Sign-in did not finish';
+        authStatus = null;
+        phase = SessionPhase.idle;
+        notifyListeners();
+        return result;
+      }
+      authStatus = 'Loading ratings…';
+      notifyListeners();
+      profile = PlayerProfile(username: result.username ?? user);
+      try {
+        profile = _mergeProfile(profile, await adapter.readProfile());
+      } catch (_) {}
+      if (profile?.ratings.isEmpty ?? true) {
+        await Future<void>.delayed(const Duration(milliseconds: 800));
+        try {
+          profile = _mergeProfile(profile, await adapter.readProfile());
+        } catch (_) {}
+      }
+      errorMessage = null;
+      authStatus = null;
       phase = SessionPhase.lobby;
       notifyListeners();
+      return result;
+    } catch (e) {
+      errorMessage = 'Site login error: $e';
+      authStatus = null;
+      phase = SessionPhase.idle;
+      notifyListeners();
+      return AuthResult(success: false, message: '$e');
     }
   }
 
@@ -423,6 +448,14 @@ class GameSession extends ChangeNotifier {
     final tc = selectedTimeControl;
     if (tc == null) return;
     errorMessage = null;
+    // Refresh ratings if the lobby still shows none.
+    if (!adapter.platform.isPractice &&
+        (profile == null || profile!.ratings.isEmpty)) {
+      try {
+        profile = _mergeProfile(profile, await adapter.readProfile());
+        notifyListeners();
+      } catch (_) {}
+    }
     phase = SessionPhase.searching;
     notifyListeners();
     try {

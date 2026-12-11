@@ -489,6 +489,7 @@ class MockDomAdapter implements ChessPlatformAdapter {
   }
 
   @override
+  @override
   Future<void> offerDraw() async {
     if (!_playing) return;
     _playing = false;

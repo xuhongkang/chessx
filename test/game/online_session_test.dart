@@ -103,4 +103,54 @@ void main() {
     expect(h.session.gameResult, 'White wins by resignation');
     await h.dispose();
   });
+
+  test('auth scrape without ratings does not wipe a full profile', () async {
+    final h = await SessionHarness.start(platform: ChessPlatform.lichess);
+    h.session.profile = const PlayerProfile(
+      username: 'alice',
+      rating: 1600,
+      ratings: {'blitz': 1600, 'rapid': 1550},
+    );
+    await h.emit(
+      const AuthEvent(
+        loggedIn: true,
+        profile: PlayerProfile(username: 'alice', rating: 1600),
+      ),
+    );
+    expect(h.session.profile!.ratings['blitz'], 1600);
+    expect(h.session.profile!.ratings['rapid'], 1550);
+    await h.dispose();
+  });
+
+  test('auth events during sign-in do not advance the session', () async {
+    final h = await SessionHarness.start(platform: ChessPlatform.lichess);
+    h.session.phase = SessionPhase.signingIn;
+    h.session.profile = null;
+    await h.emit(
+      const AuthEvent(
+        loggedIn: true,
+        profile: PlayerProfile(username: 'alice', rating: 1200),
+      ),
+    );
+    expect(h.session.phase, SessionPhase.signingIn);
+    expect(h.session.profile, isNull);
+    await h.dispose();
+  });
+
+  test('lichess fen heals when the move list cannot be replayed', () async {
+    final h = await SessionHarness.start(platform: ChessPlatform.lichess);
+    await h.emit(const SideEvent(playerWhite: false));
+    await h.emit(
+      const MovesEvent(
+        moves: ['e4', '???'],
+        url: 'test://game',
+        fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2',
+      ),
+    );
+    expect(
+      h.session.chess.fen.split(' ').take(2).join(' '),
+      'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w',
+    );
+    await h.dispose();
+  });
 }

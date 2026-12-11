@@ -47,19 +47,12 @@ abstract class DomAdapterBase implements ChessPlatformAdapter {
       case 'ready':
         emit(BridgeReadyEvent(url: msg['url']?.toString() ?? ''));
       case 'auth':
-        final profileMap = msg['profile'];
-        PlayerProfile? profile;
-        if (profileMap is Map) {
-          final username = profileMap['username']?.toString();
-          final rating = profileMap['rating'];
-          if (username != null && username.isNotEmpty) {
-            profile = PlayerProfile(
-              username: username,
-              rating: rating is int ? rating : int.tryParse('$rating'),
-            );
-          }
-        }
-        emit(AuthEvent(loggedIn: msg['loggedIn'] == true, profile: profile));
+        emit(
+          AuthEvent(
+            loggedIn: msg['loggedIn'] == true,
+            profile: profileFromRaw(msg['profile']),
+          ),
+        );
       case 'searching':
         emit(const SearchingEvent());
       case 'seek_cancelled':
@@ -153,11 +146,8 @@ abstract class DomAdapterBase implements ChessPlatformAdapter {
         await bridge.injectBridge();
         await bridge.setSelectors(pack.selectors);
         if (await loggedIn()) {
-          final profile = await readProfile();
-          return AuthResult(
-            success: true,
-            username: profile.username == 'unknown' ? user : profile.username,
-          );
+          // Ratings load once after this returns — avoid a second racey fetch.
+          return AuthResult(success: true, username: user);
         }
         if (filledAt == null && fills < 4) {
           final r = await bridge.call('fillLogin', [user, pass]);
@@ -249,17 +239,10 @@ abstract class DomAdapterBase implements ChessPlatformAdapter {
       debugPrint('${platform.displayName} fetchProfile failed: $e');
     }
     try {
-      final raw = await bridge.eval(
-        'window.chessx && window.chessx.readProfile();',
+      final scraped = profileFromRaw(
+        await bridge.eval('window.chessx && window.chessx.readProfile();'),
       );
-      if (raw is Map) {
-        return PlayerProfile(
-          username: raw['username']?.toString() ?? 'unknown',
-          rating: raw['rating'] is int
-              ? raw['rating'] as int
-              : int.tryParse('${raw['rating']}'),
-        );
-      }
+      if (scraped != null) return scraped;
     } catch (e) {
       debugPrint('readProfile failed: $e');
     }
