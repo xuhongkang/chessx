@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +18,7 @@ import 'package:chessx/ui/theme/app_colors.dart';
 import 'package:chessx/ui/theme/app_motion.dart';
 import 'package:chessx/ui/theme/app_type.dart';
 import 'package:chessx/ui/widgets/stockfish_install_dialog.dart';
+import 'package:chessx/ui/widgets/update_dialog.dart';
 
 /// Title screen: logo + arcade menu (mouse or arrows + Enter).
 class HomeScreen extends ConsumerStatefulWidget {
@@ -27,6 +30,15 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(checkForAppUpdate(context));
+    });
+  }
 
   Future<void> _choose(
     ChessPlatform platform, {

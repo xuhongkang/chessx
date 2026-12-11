@@ -339,6 +339,8 @@ class _Hud extends StatelessWidget {
             onPressed: onResign,
           ),
           const SizedBox(width: 8),
+          const PxUpdateButton(),
+          const SizedBox(width: 8),
           const PxMusicButton(),
           const SizedBox(width: 8),
           const PxMuteButton(),

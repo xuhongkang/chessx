@@ -8,6 +8,7 @@ import 'package:chessx/ui/feedback/feedback_system.dart';
 import 'package:chessx/ui/feedback/music_system.dart';
 import 'package:chessx/ui/theme/app_colors.dart';
 import 'package:chessx/ui/theme/app_type.dart';
+import 'package:chessx/ui/widgets/update_dialog.dart';
 
 /// Screen chrome: ink stage with a cached dither + scanline backdrop.
 class PxScaffold extends StatelessWidget {
@@ -56,6 +57,8 @@ class PxScaffold extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (corner != null) ...[corner!, const SizedBox(width: 8)],
+                    const PxUpdateButton(),
+                    const SizedBox(width: 8),
                     const PxMusicButton(),
                     const SizedBox(width: 8),
                     const PxMuteButton(),
@@ -108,6 +111,20 @@ class _BackdropPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _BackdropPainter oldDelegate) => false;
+}
+
+/// Checks GitHub Releases for a newer ChessX build.
+class PxUpdateButton extends StatelessWidget {
+  const PxUpdateButton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return PxIconButton(
+      icon: PxIcons.download,
+      tooltip: 'Check for updates',
+      onPressed: () => checkForAppUpdate(context, quiet: false),
+    );
+  }
 }
 
 /// Global sound toggle bound to [FeedbackSystem.settings].
